@@ -1,7 +1,6 @@
 (function () {
-  const STORAGE_KEY = 'chessmint_pro_state_v12';
+  const STORAGE_KEY = 'chessmint_pro_state_v13';
 
-  // Bersihkan instance lama jika script di-inject ulang
   if (typeof window.__chessmintpro_cleanup === 'function') {
     try { window.__chessmintpro_cleanup(); } catch (e) {}
   }
@@ -10,7 +9,7 @@
   const SAFE_MIN = 1200, SAFE_MAX = 6500, COOLDOWN = 1100;
   const FULL_MIN_DELAY = 420, FULL_MAX_DELAY = 800, FULL_COOLDOWN = 240;
   const ELO_MIN = 100, ELO_MAX = 3600;
-  const ARROW_APPEAR_DELAY = 200;
+  const ARROW_APPEAR_DELAY = 180;
 
   const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
   const FILE_MAP = { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 };
@@ -193,7 +192,7 @@
   let prevBestScoreForUs = null;
   let recentChecks = new Map(), movesSinceSlip = 4;
   let watchdog = null, enemyWatchdog = null, moveTmr = null, retryTmr = null, bestAppearTmr = null, mateRetryTmr = null, promoTimers = [];
-  let lastExec = 0, autoMovePending = false, lastMovedBoard = '', lockedBoardHash = '', lockedTurn = '';
+  let lastExec = 0, autoMovePending = false, lastMovedBoard = '', scheduledBoardHash = '';
   let atkCacheKey = '', atkCacheW = null, atkCacheB = null;
   let domSnapKey = '', domPieceMap = null;
   let reinitMainTmr = null, reinitSecTmr = null;
@@ -526,7 +525,7 @@
 
   function safeDelay(info = null) {
     const urgentMate = Boolean(info && info.isMate && info.mateIn > 0 && info.mateIn <= 4);
-    if (mateRushActive) return urgentMate ? 90 + Math.random() * 55 : 160 + Math.random() * 85;
+    if (mateRushActive) return urgentMate ? 85 + Math.random() * 50 : 145 + Math.random() * 75;
     const np = getActiveNodePreset();
     if (np) {
       const factor = urgentMate ? 0.65 : 1;
@@ -553,8 +552,8 @@
   function getEffectiveEngineParams() {
     if (mateRushActive) {
       return mateRushDeepStage
-        ? { depth: 18, movetime: 720, multiPV: 2 }
-        : { depth: 10, movetime: 240, multiPV: 2 };
+        ? { depth: 18, movetime: 900, multiPV: 1 }
+        : { depth: 11, movetime: 320, multiPV: 1 };
     }
     const np = getActiveNodePreset();
     if (np) {
@@ -567,7 +566,7 @@
     const elo = getActiveElo();
     const eloNorm = (elo - ELO_MIN) / (ELO_MAX - ELO_MIN);
     if (CFG.profile === 'full') {
-      return { depth: Math.max(CFG.depth, 15), movetime: Math.min(Math.max(CFG.movetime, 360), 480), multiPV: Math.max(CFG.multiPV, 5) };
+      return { depth: Math.max(CFG.depth, 15), movetime: Math.min(Math.max(CFG.movetime, 360), 480), multiPV: Math.max(CFG.multiPV, 3) };
     }
     const eloDepth = Math.max(2, Math.round(2 + eloNorm * 15));
     const eloTime = Math.max(120, Math.round(130 + eloNorm * 1150));
@@ -575,7 +574,7 @@
       return {
         depth: Math.max(3, Math.min(16, Math.round(CFG.depth * 0.4 + eloDepth * 0.6))),
         movetime: Math.max(200, Math.round(CFG.movetime * 0.4 + eloTime * 0.6)),
-        multiPV: Math.max(CFG.multiPV, 5),
+        multiPV: Math.max(CFG.multiPV, 4),
       };
     }
     return {
@@ -622,12 +621,12 @@
     const ep = getEffectiveEngineParams();
     const np = getActiveNodePreset();
     const waitMs = mateRushActive
-      ? ep.movetime + 550
+      ? ep.movetime + 1500
       : np
-        ? Math.max(450, ep.movetime + 350)
+        ? Math.max(550, ep.movetime + 450)
         : CFG.profile === 'full'
-          ? Math.max(950, ep.movetime + 450)
-          : Math.max(1400, ep.movetime + 750);
+          ? Math.max(1050, ep.movetime + 550)
+          : Math.max(1500, ep.movetime + 800);
 
     watchdog = setTimeout(() => {
       if (tok !== bTok || !running) return;
@@ -651,7 +650,7 @@
       secBusy = false;
       const f = getFen() || fenSnap;
       handleEnemy(fallbackEnemyMoves(f), tok, f);
-    }, 750);
+    }, 850);
   }
 
   function extractMove(msg) {
@@ -827,7 +826,7 @@
       stopMateRush('Checkmate!');
       return;
     }
-    if (mateRushSearching && mateRushTargetFen === fen && (Date.now() - mainStartedAt < 1500)) return;
+    if (mateRushSearching && mateRushTargetFen === fen && (Date.now() - mainStartedAt < 2200)) return;
 
     if (mateRushTargetFen !== fen) {
       mateRushDeepStage = false;
@@ -865,7 +864,7 @@
     }
   }
 
-  function stopMateRush(reasonStatus = 'Mate Rush Off') {
+  function stopMateRush(reasonStatus = 'Mate Rush Off', notify = true) {
     clearTimeout(mateRetryTmr);
     const wasActive = mateRushActive;
     mateRushActive = false;
@@ -877,14 +876,14 @@
     applyEloToEngine();
     syncProfileUI();
     if (running) setStatus(reasonStatus);
-    if (wasActive && reasonStatus.toLowerCase().includes('checkmate')) {
+    if (notify && wasActive && reasonStatus.toLowerCase().includes('checkmate')) {
       showToast('Skakmat tercapai! Mate Rush selesai', 'mate', 3200);
     }
   }
 
   function toggleMateRush() {
     if (mateRushActive) {
-      stopMateRush('Paused');
+      stopMateRush('Paused', false);
       showToast('Mate Rush nonaktif', 'info', 1800);
       return;
     }
@@ -907,6 +906,7 @@
     setStatus('Mate Rush');
     updateMateRushButton(true, 0);
     lastBoardHash = '';
+    scheduledBoardHash = '';
     bResult = null;
     autoMovePending = false;
     const fen = getFen();
@@ -983,7 +983,7 @@
     const elo = getActiveElo();
     const np = getActiveNodePreset();
     const needMulti = np ? (np.multiPV > 1 || elo < 1320) : (CFG.profile !== 'stockfish' || CFG.antiBlunder || elo < 1320);
-    const pvN = needMulti ? Math.max(np ? np.multiPV : 5, ep.multiPV) : 1;
+    const pvN = needMulti ? Math.max(np ? np.multiPV : 4, ep.multiPV) : 1;
 
     try {
       engMain.postMessage('stop');
@@ -1087,9 +1087,9 @@
     secBusy = true;
     secStartedAt = Date.now();
     const ep = getEffectiveEngineParams();
-    const enemyPv = mateRushActive ? 1 : Math.max(1, Math.min(4, ep.multiPV || 3));
-    const enemyDepth = mateRushActive ? 4 : Math.min(ep.depth, 7);
-    const enemyTime = mateRushActive ? 90 : 200;
+    const enemyPv = mateRushActive ? 1 : Math.max(1, Math.min(3, ep.multiPV || 3));
+    const enemyDepth = mateRushActive ? 4 : Math.min(ep.depth, 6);
+    const enemyTime = mateRushActive ? 80 : 180;
     try {
       worker.postMessage('stop');
       worker.postMessage(`setoption name MultiPV value ${enemyPv}`);
@@ -1313,13 +1313,6 @@
       if (eK.onEdge || eK.inCorner) {
         const edgeDist = Math.abs(tf - eK.f) + Math.abs(tr - eK.r);
         if (edgeDist === 1 && !chk) adj -= 1.4;
-      }
-    }
-
-    if ((isFull || CFG.nodePreset === 'fastgambit') && !tp && !chk && forkBonus === 0) {
-      const m = scanBoardPieces(board);
-      if (m.size >= 28 && mp && mp.type === 'p' && (tf === 4 || tf === 5)) {
-        adj += (Math.random() - 0.5) * 0.25;
       }
     }
 
@@ -1605,21 +1598,15 @@
     if (!boardFen) return myColor();
     const mine = myColor(), opp = oppColor();
     if (lastMovedBoard) {
-      if (boardFen === lastMovedBoard) {
-        lockedBoardHash = boardFen;
-        lockedTurn = opp;
-        return opp;
-      }
+      if (boardFen === lastMovedBoard) return opp;
       lastMovedBoard = '';
     }
     const activeClock = document.querySelector('.clock-component.clock-player-turn, .player-turn .clock-component');
     if (activeClock) {
       const cls = (activeClock.className || '').toLowerCase();
-      if (cls.includes('white')) { lockedBoardHash = boardFen; lockedTurn = 'w'; return 'w'; }
-      if (cls.includes('black')) { lockedBoardHash = boardFen; lockedTurn = 'b'; return 'b'; }
+      if (cls.includes('white')) return 'w';
+      if (cls.includes('black')) return 'b';
     }
-    lockedBoardHash = boardFen;
-    lockedTurn = mine;
     return mine;
   }
 
@@ -1817,7 +1804,7 @@
 
   function scheduleBestArrowAppear(mv, targetBoardHash, info) {
     clearTimeout(bestAppearTmr);
-    const delayMs = mateRushActive ? 50 : getActiveNodePreset() ? 80 : CFG.profile === 'full' ? 120 : ARROW_APPEAR_DELAY;
+    const delayMs = mateRushActive ? 45 : getActiveNodePreset() ? 75 : CFG.profile === 'full' ? 110 : ARROW_APPEAR_DELAY;
     bestAppearTmr = setTimeout(() => {
       if (!running) return;
       const curFen = getFen();
@@ -1945,32 +1932,38 @@
     const board = getBoard();
     if (!board || isGameOverBoard(board)) {
       autoMovePending = false;
+      scheduledBoardHash = '';
       if (mateRushActive) stopMateRush('Checkmate!');
       return;
     }
     if (isPieceDragging(board)) {
       autoMovePending = false;
+      scheduledBoardHash = '';
       return;
     }
     const curFenNow = fenFromDom(board);
     if (!curFenNow || !isMyTurn(curFenNow)) {
       autoMovePending = false;
+      scheduledBoardHash = '';
       return;
     }
     const beforeBoardHash = getBoardPart(curFenNow);
     if (!mv || mv.length < 4) {
       autoMovePending = false;
+      scheduledBoardHash = '';
       return;
     }
     const fc = FILE_MAP[mv[0].toLowerCase()], fr = parseInt(mv[1], 10);
     const tc = FILE_MAP[mv[2].toLowerCase()], tr = parseInt(mv[3], 10);
     if (!fc || !fr || !tc || !tr) {
       autoMovePending = false;
+      scheduledBoardHash = '';
       return;
     }
     const rect = board.getBoundingClientRect();
     if (!rect.width || !rect.height) {
       autoMovePending = false;
+      scheduledBoardHash = '';
       return;
     }
 
@@ -1995,6 +1988,7 @@
         const curBoard = getBoard(), fCheck = curBoard ? fenFromDom(curBoard) : null;
         if (!curBoard || isGameOverBoard(curBoard) || isPieceDragging(curBoard) || !fCheck || !isMyTurn(fCheck)) {
           autoMovePending = false;
+          scheduledBoardHash = '';
           if (mateRushActive && isGameOverBoard(curBoard)) stopMateRush('Checkmate!');
           return;
         }
@@ -2017,18 +2011,18 @@
             }
             if (afterBoardHash && afterBoardHash !== beforeBoardHash) {
               lastMovedBoard = afterBoardHash;
-              lockedBoardHash = afterBoardHash;
-              lockedTurn = oppColor();
               bResult = null;
               lastOverlaySig = '';
-              if (mateRushActive) scheduleMateRetry(180);
+              if (mateRushActive) scheduleMateRetry(160);
             }
           } finally {
             autoMovePending = false;
+            scheduledBoardHash = '';
           }
-        }, 180);
+        }, 170);
       } catch (e) {
         autoMovePending = false;
+        scheduledBoardHash = '';
       }
     }, hop);
   }
@@ -2053,6 +2047,7 @@
     clearTimeout(moveTmr);
     clearTimeout(retryTmr);
     autoMovePending = true;
+    scheduledBoardHash = getBoardPart(fen);
     lastExec = Date.now();
     execMove(mv, false);
     setStatus(`${formatMoveLabel(mv)} (Step)`);
@@ -2100,8 +2095,10 @@
       return;
     }
     const bHash = getBoardPart(fen);
-    if (!bHash || autoMovePending || lastMovedBoard === bHash) return;
+    if (!bHash || lastMovedBoard === bHash) return;
+    if ((autoMovePending || scheduledBoardHash === bHash)) return;
     autoMovePending = true;
+    scheduledBoardHash = bHash;
     const delay = safeDelay(info);
     clearTimeout(moveTmr);
     moveTmr = setTimeout(() => {
@@ -2109,16 +2106,19 @@
         const bNow = getBoard();
         if (!bNow || isGameOverBoard(bNow)) {
           autoMovePending = false;
+          scheduledBoardHash = '';
           if (mateRushActive) stopMateRush('Checkmate!');
           return;
         }
         if (isPieceDragging(bNow)) {
           autoMovePending = false;
+          scheduledBoardHash = '';
           return;
         }
         const cf = fenFromDom(bNow);
         if ((!CFG.autoMove && !mateRushActive) || !running || !cf || !isMyTurn(cf) || getBoardPart(cf) !== bHash) {
           autoMovePending = false;
+          scheduledBoardHash = '';
           setStatus('Cancel');
           return;
         }
@@ -2127,6 +2127,7 @@
         setStatus(`${formatMoveLabel(mv)} (${delay}ms)`);
       } catch (e) {
         autoMovePending = false;
+        scheduledBoardHash = '';
         setStatus('Error');
       }
     }, delay);
@@ -2154,11 +2155,12 @@
         return;
       }
 
-      if (mainBusy && Date.now() - mainStartedAt > 1600) {
+      const mainTimeoutMs = mateRushActive ? 2600 : 1800;
+      if (mainBusy && Date.now() - mainStartedAt > mainTimeoutMs) {
         mainBusy = false;
         mateRushSearching = false;
       }
-      if (secBusy && Date.now() - secStartedAt > 1000) secBusy = false;
+      if (secBusy && Date.now() - secStartedAt > 1200) secBusy = false;
 
       const bHash = getBoardPart(fen);
       const myTurnNow = isMyTurn(fen);
@@ -2173,17 +2175,22 @@
         clearTimeout(bestAppearTmr);
         clearPromoTimers();
         autoMovePending = false;
+        scheduledBoardHash = '';
         bResult = null;
         renderOverlays();
         const pred = lastEnemyMoves[0] ? `${formatMoveLabel(lastEnemyMoves[0].move)} · Opp` : 'Opp turn';
         setStatus(pred);
-        if (mateRushActive) scheduleMateRetry(220);
+        if (mateRushActive) scheduleMateRetry(200);
         return;
       }
 
-      if (mateRushActive && !mateRushSearching && !autoMovePending && (bHash !== lastBoardHash || !bResult)) {
-        lastBoardHash = bHash;
-        askMateRush(fen);
+      if (mateRushActive) {
+        if (!mateRushSearching && !autoMovePending && (bHash !== lastBoardHash || !bResult)) {
+          lastBoardHash = bHash;
+          askMateRush(fen);
+        } else if ((CFG.autoMove || mateRushActive) && !autoMovePending && lastMovedBoard !== bHash && bResult && getBoardPart(bResult.fen) === bHash) {
+          scheduleAutoMove(bResult.mv, fen, '', bResult.info);
+        }
         return;
       }
 
@@ -2209,9 +2216,9 @@
   }
 
   function getLoopMs() {
-    if (mateRushActive) return 150;
+    if (mateRushActive) return 160;
     const np = getActiveNodePreset();
-    if (np && (CFG.nodePreset === 'godmode' || CFG.nodePreset === 'hacker' || CFG.nodePreset === 'fastgambit')) return 180;
+    if (np && (CFG.nodePreset === 'godmode' || CFG.nodePreset === 'hacker' || CFG.nodePreset === 'fastgambit')) return 200;
     if (CFG.profile === 'full') return 280;
     return 380;
   }
@@ -2222,8 +2229,7 @@
     running = true;
     lastBoardHash = '';
     lastMovedBoard = '';
-    lockedBoardHash = '';
-    lockedTurn = myColor();
+    scheduledBoardHash = '';
     lastEnemyBoardKey = '';
     enemyAnalyzedForBoard = '';
     lastEnemyMoves = [];
@@ -2238,14 +2244,14 @@
     atkCacheKey = '';
     tick();
     loopIv = setInterval(tick, getLoopMs());
-    setStatus('Active');
+    setStatus(mateRushActive ? 'Mate Rush' : 'Active');
     const pBtn = document.getElementById('cm-pill-pause');
     if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="3.6" height="14" rx="1"/><rect x="14.4" y="5" width="3.6" height="14" rx="1"/></svg>';
     const d = document.getElementById('cm-pill-dot');
     if (d) d.classList.add('on');
   }
 
-  function stopLoop() {
+  function pauseLoopKeepRush() {
     running = false;
     rafPend = false;
     clearInterval(loopIv);
@@ -2257,11 +2263,8 @@
     clearTimeout(mateRetryTmr);
     clearPromoTimers();
     autoMovePending = false;
-    mateRushActive = false;
+    scheduledBoardHash = '';
     mateRushSearching = false;
-    mateRushDeepStage = false;
-    mateRushTargetFen = '';
-    CFG.mateRush = false;
     mainBusy = false;
     secBusy = false;
     bTok++;
@@ -2276,13 +2279,17 @@
     document.querySelectorAll('.cm-hl-layer').forEach(e => e.remove());
     if (engMain) { try { engMain.postMessage('stop'); } catch (e) {} }
     if (engSec) { try { engSec.postMessage('stop'); } catch (e) {} }
-    setStatus('Paused');
-    updateMateRushButton(false, 0);
-    syncProfileUI();
+    setStatus(mateRushActive ? 'Rush Paused' : 'Paused');
     const pBtn = document.getElementById('cm-pill-pause');
     if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="7,5 19,12 7,19"/></svg>';
     const d = document.getElementById('cm-pill-dot');
     if (d) d.classList.remove('on');
+  }
+
+  function fullCleanupReset() {
+    stopMateRush('Mate Rush Off', false);
+    pauseLoopKeepRush();
+    setStatus('Paused');
   }
 
   function updatePillEval(mv, score, isMate, mateIn) {
@@ -2302,7 +2309,7 @@
     const sb = document.getElementById('cm-statusbar');
     if (sb) sb.textContent = msg;
     const pt = document.getElementById('cm-pill-text');
-    if (pt && (!running || msg === 'Paused' || msg === 'Opp turn' || msg === 'No board')) {
+    if (pt && (!running || msg === 'Paused' || msg === 'Rush Paused' || msg === 'Opp turn' || msg === 'No board')) {
       pt.textContent = msg;
     }
     clampFloatingToViewport(document.getElementById('cm-pill'));
@@ -2338,7 +2345,7 @@
     }
     if (panel) {
       panel.style.left = '50%';
-      panel.style.top = '64px';
+      panel.style.top = '66px';
       panel.style.right = 'auto';
       panel.style.bottom = 'auto';
       panel.style.transform = panel.classList.contains('on') ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(-6px)';
@@ -2382,7 +2389,7 @@
     const st = document.getElementById('cm-node-active-lbl');
     const np = getActiveNodePreset();
     if (st) {
-      if (np && mateRushActive) st.textContent = `${np.label} (Saved · Mate Rush 3600)`;
+      if (np && mateRushActive) st.textContent = `${np.label} (Locked · Mate Rush 3600)`;
       else if (np) st.textContent = `${np.label} (${np.elo} Elo · d${np.depth})`;
       else if (mateRushActive) st.textContent = 'Off (Mate Rush 3600)';
       else st.textContent = 'Off (Standard Mode)';
@@ -2420,6 +2427,7 @@
       clearInterval(loopIv);
       loopIv = setInterval(tick, getLoopMs());
       lastBoardHash = '';
+      scheduledBoardHash = '';
       bResult = null;
       tick();
     }
@@ -2447,6 +2455,7 @@
       clearInterval(loopIv);
       loopIv = setInterval(tick, getLoopMs());
       lastBoardHash = '';
+      scheduledBoardHash = '';
       bResult = null;
       tick();
     }
@@ -2467,7 +2476,7 @@
     const ri = document.getElementById('cm-ri');
     if (ri) {
       ri.textContent = mateRushActive
-        ? 'Mate Rush: 90–245ms'
+        ? 'Mate Rush: 85–220ms'
         : np
           ? `Node ${np.label}: ${np.delayMin}–${np.delayMax}ms`
           : CFG.profile === 'full'
@@ -2483,7 +2492,7 @@
     const pi = document.getElementById('cm-pi');
     if (pi) {
       pi.textContent = mateRushActive
-        ? 'Mate Rush (90–245ms)'
+        ? 'Mate Rush (85–220ms)'
         : np
           ? `Node ${np.label} (${np.delayMin}–${np.delayMax}ms)`
           : CFG.profile === 'full'
@@ -2495,13 +2504,11 @@
   function applyPace(key) {
     const p = PACE[key];
     if (!p) return;
-    CFG.nodePreset = null;
     CFG.pace = key;
     CFG.delayMin = p.min;
     CFG.delayMax = p.max;
     clampDelay();
     saveState();
-    syncNodeUI();
     syncDelays();
     syncPace();
   }
@@ -2767,7 +2774,7 @@
             </div>
             <div class="cm-pane" data-p="info">
               <div class="cm-sec">Dual Engine</div>
-              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Mate Rush bertahap (D10 cepat → D18 dalam) + early stop mat langsung + deteksi skakmat otomatis sampai tuntas.</div>
+              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Node lock stabil tanpa pindah sendiri, Mate Rush persisten sampai skakmat, dan anti-overlap jadwal auto move.</div>
               <div class="cm-sec">FEN &amp; UI</div>
               <div class="cm-box">Pelacakan rokade &amp; en passant, anti-drag, Step Now instan, simpan localStorage, dan bersih saat re-inject.<br><button type="button" class="cm-node-reset" id="cm-reset-ui-btn">Reset Posisi Pill &amp; Panel</button></div>
             </div>
@@ -2810,7 +2817,7 @@
       document.getElementById('cm-pill-pause').addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         const engEl = document.getElementById('cm-eng');
-        if (running) { stopLoop(); if (engEl) engEl.checked = false; }
+        if (running) { pauseLoopKeepRush(); if (engEl) engEl.checked = false; }
         else { startLoop(); if (engEl) engEl.checked = true; }
       });
 
@@ -2854,16 +2861,22 @@
       document.querySelectorAll('.cm-pc').forEach(c => { c.onclick = () => applyProfile(c.dataset.prof); });
       document.querySelectorAll('.cm-nc').forEach(c => { c.onclick = () => applyNodePreset(c.dataset.node); });
       document.getElementById('cm-node-clear').onclick = () => applyNodePreset(null);
-      document.getElementById('cm-eng').onchange = e => (e.target.checked ? startLoop() : stopLoop());
+      document.getElementById('cm-eng').onchange = e => {
+        if (e.target.checked) startLoop();
+        else pauseLoopKeepRush();
+      };
 
       const setEloValue = (val, commitInput = true) => {
-        CFG.nodePreset = null;
         CFG.elo = clampElo(val);
         saveState();
         syncEloUI(commitInput);
-        syncNodeUI();
         applyEloToEngine();
-        if (running) { lastBoardHash = ''; bResult = null; tick(); }
+        if (running) {
+          lastBoardHash = '';
+          scheduledBoardHash = '';
+          bResult = null;
+          tick();
+        }
       };
 
       const eloSlider = document.getElementById('cm-elo-r'), eloInput = document.getElementById('cm-elo-in');
@@ -2871,7 +2884,7 @@
       if (eloInput) {
         eloInput.oninput = e => {
           const r = parseInt(e.target.value, 10);
-          if (!isNaN(r)) { CFG.nodePreset = null; CFG.elo = clampElo(r); saveState(); syncEloUI(false); syncNodeUI(); }
+          if (!isNaN(r)) { CFG.elo = clampElo(r); saveState(); syncEloUI(false); }
         };
         eloInput.onchange = e => setEloValue(e.target.value, true);
         eloInput.onblur = e => setEloValue(e.target.value, true);
@@ -2892,7 +2905,12 @@
           const el = document.getElementById('cm-ab');
           if (el) el.checked = true;
         }
-        if (running) { lastBoardHash = ''; bResult = null; tick(); }
+        if (running) {
+          lastBoardHash = '';
+          scheduledBoardHash = '';
+          bResult = null;
+          tick();
+        }
       });
 
       sw('cm-en', 'showEnemy', v => {
@@ -2915,8 +2933,10 @@
           clearTimeout(retryTmr);
           clearPromoTimers();
           autoMovePending = false;
+          scheduledBoardHash = '';
         } else if (running && isMyTurn(getFen())) {
           autoMovePending = false;
+          scheduledBoardHash = '';
           lastMovedBoard = '';
           if (bResult && isMyTurn(bResult.fen)) scheduleAutoMove(bResult.mv, getFen(), '', bResult.info);
           else { lastBoardHash = ''; tick(); }
@@ -2931,7 +2951,7 @@
         const el = document.getElementById(id);
         if (!el) return;
         const key = id === 'cm-mn' ? 'delayMin' : 'delayMax';
-        el.oninput = e => { CFG.nodePreset = null; CFG[key] = parseInt(e.target.value, 10); saveState(); syncDelays(); syncNodeUI(); };
+        el.oninput = e => { CFG[key] = parseInt(e.target.value, 10); saveState(); syncDelays(); syncPace(); };
       });
 
       document.querySelectorAll('.cm-pb').forEach(b => { b.onclick = () => applyPace(b.dataset.p); });
@@ -2947,7 +2967,7 @@
   }
 
   window.__chessmintpro_cleanup = function () {
-    stopLoop();
+    fullCleanupReset();
     clearTimeout(reinitMainTmr);
     clearTimeout(reinitSecTmr);
     while (boundWindowListeners.length) {
@@ -2969,7 +2989,7 @@
   function init() {
     buildUI();
     initEngines().catch(() => {});
-    log('Ready v12 — Capsule Pill Style + Staged Mate Rush');
+    log('Ready v13 — Node Lock + Persistent Mate Rush');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
