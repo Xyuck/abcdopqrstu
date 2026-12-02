@@ -3,23 +3,24 @@
   window.__chessmintpro_loaded = true;
 
   const SAFE_MIN = 1200, SAFE_MAX = 6500, COOLDOWN = 1100;
-  const FULL_MIN_DELAY = 450, FULL_MAX_DELAY = 850, FULL_COOLDOWN = 250;
+  const FULL_MIN_DELAY = 420, FULL_MAX_DELAY = 800, FULL_COOLDOWN = 240;
   const ELO_MIN = 100, ELO_MAX = 3600;
-  const ARROW_APPEAR_DELAY = 260;
-  const FILES = ['a','b','c','d','e','f','g','h'];
-  const FILE_MAP = {a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8};
-  const PIECE_VAL = {p:1,n:3,b:3.2,r:5,q:9,k:20};
+  const ARROW_APPEAR_DELAY = 200;
+
+  const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const FILE_MAP = { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 };
+  const PIECE_VAL = { p: 1, n: 3, b: 3.2, r: 5, q: 9, k: 20 };
 
   const PACE = {
-    fast:   {label:'Fast',  min:1200,max:1900,hop:95, jitter:35, jScale:0.06},
-    medium: {label:'Mid',   min:1600,max:3200,hop:130,jitter:55, jScale:0.08},
-    human:  {label:'Human', min:2200,max:4800,hop:170,jitter:90, jScale:0.10},
+    fast:   { label: 'Fast',  min: 1200, max: 1900, hop: 90,  jitter: 30, jScale: 0.05 },
+    medium: { label: 'Mid',   min: 1600, max: 3200, hop: 125, jitter: 50, jScale: 0.07 },
+    human:  { label: 'Human', min: 2200, max: 4800, hop: 165, jitter: 85, jScale: 0.09 },
   };
 
   const PROFILES = {
-    human:     { label:'Human Priority', tag:'SUPER SAFE' },
-    stockfish: { label:'Stockfish',      tag:'ELO ENGINE' },
-    full:      { label:'Full Mode',      tag:'MAX 3600'   },
+    human:     { label: 'Human Priority', tag: 'SUPER SAFE' },
+    stockfish: { label: 'Stockfish',      tag: 'ELO ENGINE' },
+    full:      { label: 'Full Mode',      tag: 'MAX 3600' },
   };
 
   const CFG = {
@@ -39,26 +40,27 @@
   };
 
   // ── STATE ────────────────────────────────────────────────────────────────────
-  let mateRushActive = false, mateRushLine = [], mateRushIdx = 0, mateRushTmr = null;
+  let mateRushActive = false, mateRushSearching = false, mateRushTargetFen = '';
   let prevBestScoreForUs = null;
   let recentChecks = new Map(), movesSinceSlip = 4;
-  let watchdog = null, enemyWatchdog = null, moveTmr = null, retryTmr = null, arrowTmr = null, bestAppearTmr = null;
+  let watchdog = null, enemyWatchdog = null, moveTmr = null, retryTmr = null, bestAppearTmr = null, mateRetryTmr = null;
   let lastExec = 0, autoMovePending = false, lastMovedBoard = '', lockedBoardHash = '', lockedTurn = '';
   let atkCacheKey = '', atkCacheW = null, atkCacheB = null;
+  let domSnapKey = '', domPieceMap = null;
 
   // Dual Engines
   const ENGINE_URLS = [
     '/bundles/app/js/vendor/jschessengine/stockfish.asm.1abfa10c.js',
     '/bundles/app/js/vendor/jschessengine/stockfish.asm.js',
   ];
-  let engMain = null;
-  let engSec = null;
-
+  let engMain = null, engSec = null;
   let mainBusy = false, mainStartedAt = 0;
   let bTok = 0, bFen = '', bLines = {}, bResult = null;
-
   let secBusy = false, secStartedAt = 0;
   let eTok = 0, eFen = '', eLines = {}, lastEnemyMoves = [], lastEnemyBoardKey = '', enemyAnalyzedForBoard = '';
+
+  // Persistent visual state (low GPU overhead)
+  let lastOverlaySig = '';
 
   // ── DYNAMIC WIN PERCENTAGE ───────────────────────────────────────────────────
   function clampPct(v) {
@@ -73,8 +75,7 @@
     const s = Number(score) || 0;
     if (s >= 900) return '99.9';
     if (s <= -900) return '0.1';
-    const winProb = 100 / (1 + Math.exp(-0.62 * s));
-    return clampPct(winProb);
+    return clampPct(100 / (1 + Math.exp(-0.62 * s)));
   }
 
   function computeMoveWinPct(info, fen) {
@@ -84,34 +85,32 @@
     const mateIn = parseInt(info.mateIn || 0, 10);
     const turn = getTurn(fen || getFen());
     const mine = myColor();
-    if (!isMate && turn !== mine && info._fromOppPov) {
-      sc = -sc;
-    }
+    if (!isMate && turn !== mine && info._fromOppPov) sc = -sc;
     return evalToWinPct(sc, isMate, mateIn);
   }
 
   // ── TOAST ────────────────────────────────────────────────────────────────────
-  function showToast(msg, type = 'info', duration = 2600) {
+  function showToast(msg, type = 'info', duration = 2400) {
     let container = document.getElementById('cm-toast-container');
     if (!container) {
       container = document.createElement('div');
       container.id = 'cm-toast-container';
       container.style.cssText = 'position:fixed;bottom:76px;left:50%;transform:translateX(-50%);z-index:2147483645;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;max-width:92vw';
-      document.body.appendChild(container);
+      (document.body || document.documentElement).appendChild(container);
     }
     const colors = {
-      blunder:    { bg:'#3d0f0f', border:'#7f1d1d', text:'#fca5a5', dot:'#ef4444', label:'BLUNDER' },
-      mistake:    { bg:'#2d1a06', border:'#78350f', text:'#fcd34d', dot:'#f59e0b', label:'MISTAKE' },
-      inaccuracy: { bg:'#1a1a06', border:'#3d3d0a', text:'#fde68a', dot:'#eab308', label:'INACCURACY' },
-      good:       { bg:'#06201a', border:'#065f46', text:'#6ee7b7', dot:'#10b981', label:'GOOD MOVE' },
-      best:       { bg:'#0a1a2e', border:'#1e3a5f', text:'#93c5fd', dot:'#3b82f6', label:'BEST MOVE' },
-      mate:       { bg:'#1a0a2e', border:'#4c1d95', text:'#c4b5fd', dot:'#8b5cf6', label:'CHECKMATE' },
-      info:       { bg:'#111117', border:'rgba(255,255,255,.1)', text:'#a1a1aa', dot:'#52525b', label:'' },
-      rush:       { bg:'#1a0a0a', border:'#7f1d1d', text:'#fca5a5', dot:'#ef4444', label:'MATE RUSH' },
+      blunder:    { bg: '#3d0f0f', border: '#7f1d1d', text: '#fca5a5', dot: '#ef4444', label: 'BLUNDER' },
+      mistake:    { bg: '#2d1a06', border: '#78350f', text: '#fcd34d', dot: '#f59e0b', label: 'MISTAKE' },
+      inaccuracy: { bg: '#1a1a06', border: '#3d3d0a', text: '#fde68a', dot: '#eab308', label: 'INACCURACY' },
+      good:       { bg: '#06201a', border: '#065f46', text: '#6ee7b7', dot: '#10b981', label: 'GOOD MOVE' },
+      best:       { bg: '#0a1a2e', border: '#1e3a5f', text: '#93c5fd', dot: '#3b82f6', label: 'BEST MOVE' },
+      mate:       { bg: '#1a0a2e', border: '#4c1d95', text: '#c4b5fd', dot: '#8b5cf6', label: 'CHECKMATE' },
+      info:       { bg: '#111117', border: 'rgba(255,255,255,.1)', text: '#a1a1aa', dot: '#52525b', label: '' },
+      rush:       { bg: '#1f0b0b', border: '#991b1b', text: '#fca5a5', dot: '#ef4444', label: 'MATE RUSH' },
     };
     const c = colors[type] || colors.info;
     const toast = document.createElement('div');
-    toast.style.cssText = `background:${c.bg};border:1px solid ${c.border};border-radius:8px;padding:6px 12px;font:500 11px/1.2 system-ui,-apple-system,sans-serif;color:${c.text};display:flex;align-items:center;gap:7px;box-shadow:0 6px 20px rgba(0,0,0,.65);pointer-events:none;white-space:nowrap`;
+    toast.style.cssText = `background:${c.bg};border:1px solid ${c.border};border-radius:8px;padding:6px 12px;font:500 11px/1.2 system-ui,-apple-system,sans-serif;color:${c.text};display:flex;align-items:center;gap:7px;box-shadow:0 4px 14px rgba(0,0,0,.55);pointer-events:none;white-space:nowrap`;
     const dot = document.createElement('span');
     dot.style.cssText = `width:6px;height:6px;border-radius:50%;background:${c.dot};flex-shrink:0`;
     toast.appendChild(dot);
@@ -124,7 +123,7 @@
     const txt = document.createElement('span');
     txt.textContent = msg;
     toast.appendChild(txt);
-    while (container.children.length >= 3) container.firstChild.remove();
+    while (container.children.length >= 2) container.firstChild.remove();
     container.appendChild(toast);
     setTimeout(() => toast.remove(), duration);
   }
@@ -148,7 +147,7 @@
     return (score >= 0 ? '+' : '') + score.toFixed(2);
   }
 
-  // ── DOM HELPERS ──────────────────────────────────────────────────────────────
+  // ── FAST SINGLE-PASS DOM HELPERS ─────────────────────────────────────────────
   function getBoard() {
     return document.querySelector('wc-chess-board') || document.querySelector('chess-board') || null;
   }
@@ -161,10 +160,55 @@
     return [];
   }
 
+  function scanBoardPieces(board) {
+    if (!board) return new Map();
+    const pieces = queryPieces(board);
+    let sig = pieces.length + ':';
+    const map = new Map();
+    for (let i = 0; i < pieces.length; i++) {
+      const el = pieces[i];
+      const cls = el.classList;
+      let pc = '', sq = '';
+      for (let j = 0; j < cls.length; j++) {
+        const c = cls[j];
+        if (!pc && /^[wb][pnbrqk]$/i.test(c)) pc = c.toLowerCase();
+        else if (!sq && /^square-[1-8][1-8]$/.test(c)) sq = c;
+      }
+      if (pc && sq) {
+        const key = sq.slice(7); // "fr" e.g. "54"
+        map.set(key, { el, color: pc[0], type: pc[1] });
+        sig += key + pc + ';';
+      }
+    }
+    if (sig === domSnapKey && domPieceMap) return domPieceMap;
+    domSnapKey = sig;
+    domPieceMap = map;
+    return map;
+  }
+
   function findPieceAt(board, fileNum, rankNum) {
-    if (!board) return null;
-    const sel = `.piece.square-${fileNum}${rankNum}`;
-    return board.querySelector(sel) || (board.shadowRoot ? board.shadowRoot.querySelector(sel) : null) || null;
+    const m = scanBoardPieces(board);
+    const entry = m.get(`${fileNum}${rankNum}`);
+    return entry ? entry.el : null;
+  }
+
+  function pieceAt(board, coord) {
+    if (!coord || coord.length < 2) return null;
+    const f = FILE_MAP[coord[0].toLowerCase()], r = parseInt(coord[1], 10);
+    if (!f || !r) return null;
+    const m = scanBoardPieces(board);
+    const entry = m.get(`${f}${r}`);
+    return entry ? { color: entry.color, type: entry.type } : null;
+  }
+
+  function isGameOverBoard(board) {
+    if (!board) return false;
+    const kings = [];
+    const m = scanBoardPieces(board);
+    m.forEach((v, k) => {
+      if (v.type === 'k') kings.push({ color: v.color, f: parseInt(k[0], 10), r: parseInt(k[1], 10) });
+    });
+    return kings.length < 2;
   }
 
   // ── ELO / SKILL LEVEL ────────────────────────────────────────────────────────
@@ -208,7 +252,7 @@
     if (!src || src.length < 200) throw new Error('Empty script');
     const blobUrl = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
     const w = new Worker(blobUrl);
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
     return w;
   }
 
@@ -216,14 +260,11 @@
     try {
       const w1 = await createWorkerFromUrl(ENGINE_URLS[0]);
       w1.onmessage = onMainMsg;
-      w1.onerror = () => {
-        mainBusy = false;
-        if (engMain === w1) engMain = null;
-      };
+      w1.onerror = () => { mainBusy = false; mateRushSearching = false; if (engMain === w1) engMain = null; updateEngineBadge(); };
       engMain = w1;
       w1.postMessage('uci');
       applyEloToEngine();
-      log('Engine 1 ready: ' + ENGINE_URLS[0]);
+      log('Engine 1 ready');
     } catch (e) {
       engMain = null;
       log('Engine 1 failed: ' + e.message);
@@ -232,14 +273,11 @@
     try {
       const w2 = await createWorkerFromUrl(ENGINE_URLS[1]);
       w2.onmessage = onSecMsg;
-      w2.onerror = () => {
-        secBusy = false;
-        if (engSec === w2) engSec = null;
-      };
+      w2.onerror = () => { secBusy = false; if (engSec === w2) engSec = null; updateEngineBadge(); };
       engSec = w2;
       w2.postMessage('uci');
       w2.postMessage('setoption name Skill Level value 20');
-      log('Engine 2 ready: ' + ENGINE_URLS[1]);
+      log('Engine 2 ready');
     } catch (e) {
       engSec = null;
       log('Engine 2 failed: ' + e.message);
@@ -250,7 +288,6 @@
       engMain.onmessage = onMainMsg;
       applyEloToEngine();
     }
-
     updateEngineBadge();
     if (!engMain && !engSec) setStatus('Fallback');
   }
@@ -268,7 +305,7 @@
   }
 
   function safeDelay() {
-    if (mateRushActive) return 320 + Math.random() * 180;
+    if (mateRushActive) return 260 + Math.random() * 140;
     if (CFG.profile === 'full') {
       const raw = FULL_MIN_DELAY + Math.random() * (FULL_MAX_DELAY - FULL_MIN_DELAY);
       const cool = Math.max(0, FULL_COOLDOWN - (Date.now() - lastExec));
@@ -282,14 +319,14 @@
   }
 
   function getEffectiveEngineParams() {
-    if (mateRushActive) return { depth: 18, movetime: 900, multiPV: 1 };
+    if (mateRushActive) return { depth: 16, movetime: 750, multiPV: 1 };
     const elo = getActiveElo();
     const eloNorm = (elo - ELO_MIN) / (ELO_MAX - ELO_MIN);
     if (CFG.profile === 'full') {
-      return { depth: Math.max(CFG.depth, 15), movetime: Math.min(Math.max(CFG.movetime, 380), 500), multiPV: Math.max(CFG.multiPV, 5) };
+      return { depth: Math.max(CFG.depth, 15), movetime: Math.min(Math.max(CFG.movetime, 360), 480), multiPV: Math.max(CFG.multiPV, 5) };
     }
     const eloDepth = Math.max(2, Math.round(2 + eloNorm * 15));
-    const eloTime = Math.max(120, Math.round(130 + eloNorm * 1200));
+    const eloTime = Math.max(120, Math.round(130 + eloNorm * 1150));
     if (CFG.profile === 'human') {
       return {
         depth: Math.max(3, Math.min(16, Math.round(CFG.depth * 0.4 + eloDepth * 0.6))),
@@ -307,16 +344,21 @@
   function armWatchdog(tok, fen) {
     clearTimeout(watchdog);
     const ep = getEffectiveEngineParams();
-    const waitMs = mateRushActive ? ep.movetime + 700
-      : CFG.profile === 'full' ? Math.max(950, ep.movetime + 450)
-      : Math.max(1400, ep.movetime + 750);
+    const waitMs = mateRushActive
+      ? ep.movetime + 900
+      : CFG.profile === 'full'
+        ? Math.max(950, ep.movetime + 450)
+        : Math.max(1400, ep.movetime + 750);
+
     watchdog = setTimeout(() => {
       if (tok !== bTok || !running) return;
       mainBusy = false;
+      mateRushSearching = false;
       const f = getFen();
       if (!f || !isMyTurn(f)) return;
       const fb = fallbackMove(fen || f);
       if (fb) handleBest(fb, { score: 0, depth: 1, winPct: '50.0' }, tok, fen || f);
+      if (mateRushActive) scheduleMateRetry(350);
     }, waitMs);
   }
 
@@ -331,8 +373,7 @@
   }
 
   function extractMove(msg) {
-    const m = msg.match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)/i)
-           || msg.match(/\bcurrmove\s+([a-h][1-8][a-h][1-8][qrbn]?)/i);
+    const m = msg.match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)/i) || msg.match(/\bcurrmove\s+([a-h][1-8][a-h][1-8][qrbn]?)/i);
     return m ? m[1].toLowerCase() : null;
   }
 
@@ -359,13 +400,32 @@
       const lines = Object.values(bLines).filter(l => l && l.move);
       bLines = {};
       mainBusy = false;
+      mateRushSearching = false;
 
       if (tok !== bTok || !running) return;
       const curFen = getFen();
-      if (!curFen || !isMyTurn(curFen)) { clearArrows('best'); bResult = null; return; }
+      if (!curFen || !isMyTurn(curFen)) {
+        clearArrows('best');
+        bResult = null;
+        return;
+      }
 
-      if (mateRushActive && lines.length && lines[0].isMate && lines[0].mateIn > 0) {
-        handleMateRushLine(lines[0], tok, fSnap || curFen);
+      if (mateRushActive) {
+        const mateLine = lines.find(l => l.isMate && l.mateIn > 0) || lines[0];
+        const chosenRushMove = (mateLine && mateLine.move) || (mv && mv !== '(none)' ? mv : fallbackMove(fSnap || curFen));
+        if (chosenRushMove) {
+          const matIn = mateLine && mateLine.isMate && mateLine.mateIn > 0 ? mateLine.mateIn : 0;
+          if (matIn > 0) {
+            setStatus(`M${matIn}`);
+            updateMateRushButton(true, matIn);
+          } else {
+            setStatus('Rush...');
+            updateMateRushButton(true, 0);
+          }
+          handleBest(chosenRushMove, mateLine || { score: 8, depth: 12, winPct: '99.5' }, tok, fSnap || curFen);
+        } else {
+          scheduleMateRetry(400);
+        }
         return;
       }
 
@@ -401,7 +461,9 @@
       const winPct = evalToWinPct(score, isMate, mateIn);
       const entry = { move: mv, score, depth, isMate, mateIn, pvMoves, winPct };
       bLines[idx] = entry;
-      if (idx === 1 && isMyTurn(getFen())) updatePillEval(mv, entry.score, entry.isMate, entry.mateIn);
+      if (idx === 1 && isMyTurn(getFen())) {
+        updatePillEval(mv, entry.score, entry.isMate, entry.mateIn);
+      }
     }
   }
 
@@ -409,7 +471,6 @@
   function onSecMsg(e) {
     const msg = typeof e.data === 'string' ? e.data : '';
     if (!running || !CFG.showEnemy) return;
-
     if (msg.startsWith('bestmove')) {
       clearTimeout(enemyWatchdog);
       const mv = (msg.split(/\s+/)[1] || '').toLowerCase();
@@ -417,15 +478,11 @@
       const lines = Object.values(eLines).filter(l => l && l.move);
       eLines = {};
       secBusy = false;
-
       if (tok !== eTok || !running || !CFG.showEnemy) return;
-      const merged = lines.length
-        ? lines
-        : (mv && mv !== '(none)' ? [{ move: mv, score: 0, depth: 1 }] : fallbackEnemyMoves(fSnap));
+      const merged = lines.length ? lines : (mv && mv !== '(none)' ? [{ move: mv, score: 0, depth: 1 }] : fallbackEnemyMoves(fSnap));
       handleEnemy(merged, tok, fSnap);
       return;
     }
-
     if (msg.startsWith('info')) {
       const pvM = msg.match(/\bmultipv\s+(\d+)/);
       const mv = extractMove(msg);
@@ -448,142 +505,175 @@
     }
   }
 
-  // ── MATE RUSH ────────────────────────────────────────────────────────────────
-  function handleMateRushLine(topLine, tok, fenSnap) {
-    if (!mateRushActive) return;
-    mateRushLine = topLine.pvMoves || [topLine.move];
-    mateRushIdx = 0;
-    const matIn = topLine.mateIn;
-    showToast(`Forced mate in ${matIn}`, 'rush', 3000);
-    setStatus(`M${matIn}`);
-    updateMateRushButton(true, matIn);
-    executeMateRushStep(fenSnap);
-  }
-
-  function executeMateRushStep(fenSnap) {
+  // ── MATE RUSH (STABLE / NON-DROPPING) ────────────────────────────────────────
+  function scheduleMateRetry(delay = 350) {
+    clearTimeout(mateRetryTmr);
     if (!mateRushActive || !running) return;
-    if (mateRushIdx >= mateRushLine.length) {
-      showToast('Mate sequence complete', 'mate', 2400);
-      mateRushActive = false;
-      CFG.mateRush = false;
-      updateMateRushButton(false, 0);
-      return;
-    }
-    const mv = mateRushLine[mateRushIdx];
-    if (!mv) return;
-    const curFen = getFen();
-    if (!isMyTurn(curFen)) {
-      clearTimeout(mateRushTmr);
-      mateRushTmr = setTimeout(() => executeMateRushStep(fenSnap), 450);
-      return;
-    }
-    clearTimeout(mateRushTmr);
-    mateRushTmr = setTimeout(() => {
+    mateRetryTmr = setTimeout(() => {
       if (!mateRushActive || !running) return;
-      const f = getFen();
-      if (!f || !isMyTurn(f)) {
-        mateRushTmr = setTimeout(() => executeMateRushStep(fenSnap), 350);
+      const b = getBoard();
+      if (isGameOverBoard(b)) {
+        stopMateRush('Checkmate / End');
         return;
       }
-      lastExec = Date.now();
-      execMove(mv, false);
-      mateRushIdx += 2;
-      clearTimeout(mateRushTmr);
-      mateRushTmr = setTimeout(() => {
-        if (!mateRushActive || !running) return;
-        executeMateRushStep(getFen());
-      }, 950);
-    }, 320 + Math.random() * 160);
+      const f = getFen();
+      if (f && isMyTurn(f) && !mateRushSearching && !autoMovePending) {
+        askMateRush(f);
+      } else if (mateRushActive) {
+        scheduleMateRetry(400);
+      }
+    }, delay);
   }
 
   function askMateRush(fen) {
-    if (!fen || !running || !isMyTurn(fen)) return;
-    bTok++; bFen = fen; bLines = {}; mainBusy = true; mainStartedAt = Date.now();
-    if (!engMain) { showToast('Butuh engine untuk Mate Rush', 'mistake', 2500); mainBusy = false; return; }
+    if (!fen || !running || !mateRushActive || !isMyTurn(fen)) return;
+    if (isGameOverBoard(getBoard())) {
+      stopMateRush('Checkmate / End');
+      return;
+    }
+    if (mateRushSearching && mateRushTargetFen === fen && (Date.now() - mainStartedAt < 1800)) return;
+
+    bTok++;
+    bFen = fen;
+    mateRushTargetFen = fen;
+    bLines = {};
+    mainBusy = true;
+    mateRushSearching = true;
+    mainStartedAt = Date.now();
+
+    if (!engMain) {
+      mainBusy = false;
+      mateRushSearching = false;
+      const fb = fallbackMove(fen);
+      if (fb) handleBest(fb, { score: 6, depth: 1, winPct: '99.0' }, bTok, fen);
+      return;
+    }
+
     try {
       engMain.postMessage('stop');
       engMain.postMessage('setoption name Skill Level value 20');
       engMain.postMessage('setoption name MultiPV value 1');
       engMain.postMessage(`position fen ${fen}`);
-      engMain.postMessage('go depth 18 movetime 900');
+      engMain.postMessage('go depth 16 movetime 750');
       armWatchdog(bTok, fen);
       setStatus('Mate...');
-    } catch (e) { mainBusy = false; }
+    } catch (e) {
+      mainBusy = false;
+      mateRushSearching = false;
+      scheduleMateRetry(350);
+    }
+  }
+
+  function stopMateRush(reasonStatus = 'Mate Rush Off') {
+    clearTimeout(mateRetryTmr);
+    mateRushActive = false;
+    mateRushSearching = false;
+    mateRushTargetFen = '';
+    CFG.mateRush = false;
+    updateMateRushButton(false, 0);
+    applyEloToEngine();
+    if (running) setStatus(reasonStatus);
   }
 
   function toggleMateRush() {
-    mateRushActive = !mateRushActive;
-    CFG.mateRush = mateRushActive;
-    if (!mateRushActive) {
-      clearTimeout(mateRushTmr); mateRushLine = []; mateRushIdx = 0;
-      updateMateRushButton(false, 0); setStatus('Paused');
-      applyEloToEngine(); return;
+    if (mateRushActive) {
+      stopMateRush('Paused');
+      showToast('Mate Rush nonaktif', 'info', 1800);
+      return;
     }
+    mateRushActive = true;
+    CFG.mateRush = true;
+    CFG.autoMove = true;
+    const amEl = document.getElementById('cm-am');
+    if (amEl) amEl.checked = true;
+
     if (!running) {
       startLoop();
       const engEl = document.getElementById('cm-eng');
       if (engEl) engEl.checked = true;
     }
-    showToast('Mate Rush aktif', 'rush', 2400);
+
+    showToast('Mate Rush aktif', 'rush', 2200);
     setStatus('Mate Rush');
     updateMateRushButton(true, 0);
-    lastBoardHash = ''; bResult = null;
+    lastBoardHash = '';
+    bResult = null;
     const fen = getFen();
     if (fen && isMyTurn(fen)) askMateRush(fen);
+    else scheduleMateRetry(350);
   }
 
   function updateMateRushButton(active, mateIn) {
     const btn = document.getElementById('cm-mate-rush-btn');
     if (!btn) return;
     if (active && mateIn > 0) {
-      btn.textContent = `Mate Rush — M${mateIn}`;
+      btn.textContent = `Mate Rush — M${mateIn} (Stop)`;
       btn.style.background = 'rgba(239,68,68,.22)';
       btn.style.borderColor = 'rgba(239,68,68,.55)';
       btn.style.color = '#fca5a5';
     } else if (active) {
-      btn.textContent = 'Mate Rush — Mencari...';
-      btn.style.background = 'rgba(239,68,68,.14)';
-      btn.style.borderColor = 'rgba(239,68,68,.4)';
+      btn.textContent = 'Mate Rush — Aktif (Stop)';
+      btn.style.background = 'rgba(239,68,68,.15)';
+      btn.style.borderColor = 'rgba(239,68,68,.42)';
       btn.style.color = '#fca5a5';
     } else {
       btn.textContent = 'Mate Rush';
-      btn.style.background = ''; btn.style.borderColor = ''; btn.style.color = '';
+      btn.style.background = '';
+      btn.style.borderColor = '';
+      btn.style.color = '';
     }
   }
 
   function triggerEnemyEvalToast(enemyMove, currentBestScore, isMate, mateIn) {
     if (!CFG.showEnemy) return;
-    if (prevBestScoreForUs === null) { prevBestScoreForUs = currentBestScore; return; }
+    if (prevBestScoreForUs === null) {
+      prevBestScoreForUs = currentBestScore;
+      return;
+    }
     const type = classifyEnemyMove(prevBestScoreForUs, currentBestScore, isMate, mateIn);
     const evalNow = evalLabel(currentBestScore, isMate, mateIn);
     const msgs = {
-      blunder:    `${enemyMove} — Blunder (${evalNow})`,
-      mistake:    `${enemyMove} — Mistake (${evalNow})`,
+      blunder: `${enemyMove} — Blunder (${evalNow})`,
+      mistake: `${enemyMove} — Mistake (${evalNow})`,
       inaccuracy: `${enemyMove} — Inaccuracy (${evalNow})`,
-      good:       `${enemyMove} — Good (${evalNow})`,
-      best:       `${enemyMove} — Best (${evalNow})`,
-      mate:       `${enemyMove} — Checkmate!`,
+      good: `${enemyMove} — Good (${evalNow})`,
+      best: `${enemyMove} — Best (${evalNow})`,
+      mate: `${enemyMove} — Checkmate!`,
     };
-    showToast(msgs[type] || `${enemyMove} (${evalNow})`, type, 2600);
+    showToast(msgs[type] || `${enemyMove} (${evalNow})`, type, 2200);
     prevBestScoreForUs = currentBestScore;
   }
 
   // ── QUERY ENGINE 1 ───────────────────────────────────────────────────────────
   function askBest(fen) {
     if (!fen || !running || !isMyTurn(fen)) return;
-    if (mateRushActive) { askMateRush(fen); return; }
-    bTok++; bFen = fen; bLines = {}; mainBusy = true; mainStartedAt = Date.now();
+    if (isGameOverBoard(getBoard())) {
+      if (mateRushActive) stopMateRush('Checkmate');
+      return;
+    }
+    if (mateRushActive) {
+      askMateRush(fen);
+      return;
+    }
+    bTok++;
+    bFen = fen;
+    bLines = {};
+    mainBusy = true;
+    mainStartedAt = Date.now();
+
     if (!engMain) {
       const fb = fallbackMove(fen);
       mainBusy = false;
       if (fb) handleBest(fb, { score: 0, depth: 1, winPct: '50.0' }, bTok, fen);
       return;
     }
+
     applyEloToEngine();
     const ep = getEffectiveEngineParams();
     const elo = getActiveElo();
     const needMulti = CFG.profile !== 'stockfish' || CFG.antiBlunder || elo < 1320;
     const pvN = needMulti ? Math.max(5, ep.multiPV + 1) : 1;
+
     try {
       engMain.postMessage('stop');
       engMain.postMessage(`setoption name MultiPV value ${pvN}`);
@@ -610,37 +700,34 @@
     const opp = oppColor();
     const myAtk = getAttacked(board, myColor(), fen);
     const candidates = [];
+    const m = scanBoardPieces(board);
+
     const addCand = (fromSq, f, r, nf, nr) => {
       if (nf < 1 || nf > 8 || nr < 1 || nr > 8) return;
       const toSq = `${FILES[nf - 1]}${nr}`;
-      const occ = findPieceAt(board, nf, nr);
+      const occ = m.get(`${nf}${nr}`);
       let capVal = 0;
       if (occ) {
-        const tc = Array.from(occ.classList || []).find(c => /^[wb][pnbrqk]$/i.test(c));
-        if (tc) {
-          if (tc[0].toLowerCase() === opp) return;
-          capVal = PIECE_VAL[tc[1].toLowerCase()] || 1;
-        }
+        if (occ.color === opp) return;
+        capVal = PIECE_VAL[occ.type] || 1;
       }
-      const mp = pieceAt(board, fromSq);
+      const mp = m.get(`${f}${r}`);
       const pv = PIECE_VAL[mp ? mp.type : 'p'] || 1;
-      let sc = capVal * 2.2 + (myAtk.has(toSq) ? -pv * 0.9 : 0.4);
-      if (mp && mp.type === 'p' && ((opp === 'b' && nr <= 3) || (opp === 'w' && nr >= 6))) sc += 0.9;
+      let sc = capVal * 2.3 + (myAtk.has(toSq) ? -pv * 0.95 : 0.45);
+      if (mp && mp.type === 'p' && ((opp === 'b' && nr <= 3) || (opp === 'w' && nr >= 6))) sc += 0.95;
       candidates.push({ move: `${fromSq}${toSq}`, score: sc, depth: 1, isMate: false, mateIn: 0 });
     };
-    for (const p of queryPieces(board)) {
-      const cls = Array.from(p.classList || []);
-      const pc = cls.find(c => /^[wb][pnbrqk]$/i.test(c));
-      const sq = cls.find(c => /^square-[1-8][1-8]$/.test(c));
-      if (!pc || !sq || pc[0].toLowerCase() !== opp) continue;
-      const f = parseInt(sq[7], 10), r = parseInt(sq[8], 10), t = pc[1].toLowerCase();
+
+    m.forEach((v, k) => {
+      if (v.color !== opp) return;
+      const f = parseInt(k[0], 10), r = parseInt(k[1], 10), t = v.type;
       const fromSq = `${FILES[f - 1]}${r}`;
       if (t === 'p') {
         const d = opp === 'w' ? 1 : -1;
-        if (!findPieceAt(board, f, r + d)) addCand(fromSq, f, r, f, r + d);
+        if (!m.get(`${f}${r + d}`)) addCand(fromSq, f, r, f, r + d);
         for (const df of [-1, 1]) {
           const nf = f + df, nr = r + d;
-          if (nf >= 1 && nf <= 8 && nr >= 1 && nr <= 8 && findPieceAt(board, nf, nr)) addCand(fromSq, f, r, nf, nr);
+          if (nf >= 1 && nf <= 8 && nr >= 1 && nr <= 8 && m.get(`${nf}${nr}`)) addCand(fromSq, f, r, nf, nr);
         }
       } else if (t === 'n') {
         for (const [df, dr] of [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]) addCand(fromSq, f, r, f + df, r + dr);
@@ -653,14 +740,15 @@
         for (const [df, dr] of dirs) {
           let cf = f + df, cr = r + dr;
           while (cf >= 1 && cf <= 8 && cr >= 1 && cr <= 8) {
-            const occ = findPieceAt(board, cf, cr);
+            const occ = m.get(`${cf}${cr}`);
             addCand(fromSq, f, r, cf, cr);
             if (occ) break;
             cf += df; cr += dr;
           }
         }
       }
-    }
+    });
+
     candidates.sort((a, b) => b.score - a.score);
     return candidates.slice(0, Math.max(1, CFG.multiPV || 3));
   }
@@ -671,24 +759,29 @@
     const bKey = getBoardPart(rawFen);
     if (!bKey) return;
     if (secBusy && lastEnemyBoardKey === bKey) return;
-
     const fbNow = fallbackEnemyMoves(rawFen);
     if (fbNow.length && (!lastEnemyMoves.length || lastEnemyBoardKey !== bKey)) {
       lastEnemyMoves = fbNow;
       renderEnemyArrows(fbNow);
     }
-
     const worker = engSec;
-    if (!worker) { enemyAnalyzedForBoard = bKey; return; }
-
+    if (!worker) {
+      enemyAnalyzedForBoard = bKey;
+      return;
+    }
     const oppFen = setFenTurn(rawFen, oppColor());
-    eTok++; eFen = oppFen; lastEnemyBoardKey = bKey; eLines = {}; secBusy = true; secStartedAt = Date.now();
+    eTok++;
+    eFen = oppFen;
+    lastEnemyBoardKey = bKey;
+    eLines = {};
+    secBusy = true;
+    secStartedAt = Date.now();
     const ep = getEffectiveEngineParams();
     try {
       worker.postMessage('stop');
       worker.postMessage(`setoption name MultiPV value ${Math.max(1, ep.multiPV)}`);
       worker.postMessage(`position fen ${oppFen}`);
-      worker.postMessage(`go depth ${Math.min(ep.depth, 7)} movetime 220`);
+      worker.postMessage(`go depth ${Math.min(ep.depth, 7)} movetime 200`);
       armEnemyWatchdog(eTok, rawFen);
     } catch (e) {
       secBusy = false;
@@ -697,42 +790,41 @@
     }
   }
 
-  // ── TACTICAL HELPERS ─────────────────────────────────────────────────────────
-  function pieceAt(board, coord) {
-    if (!coord || coord.length < 2) return null;
-    const f = FILE_MAP[coord[0].toLowerCase()], r = parseInt(coord[1], 10);
-    if (!f || !r) return null;
-    const el = findPieceAt(board, f, r);
-    if (!el) return null;
-    const c = Array.from(el.classList || []).find(c => /^[wb][pnbrqk]$/i.test(c));
-    return c ? { color: c[0].toLowerCase(), type: c[1].toLowerCase() } : null;
-  }
-
+  // ── TACTICAL & BESTMOVE SCORING ──────────────────────────────────────────────
   function computeAttacks(board, color) {
     const set = new Set();
     if (!board) return set;
-    const add = (f, r) => { if (f >= 1 && f <= 8 && r >= 1 && r <= 8) set.add(`${FILES[f - 1]}${r}`); };
+    const m = scanBoardPieces(board);
+    const add = (f, r) => {
+      if (f >= 1 && f <= 8 && r >= 1 && r <= 8) set.add(`${FILES[f - 1]}${r}`);
+    };
     const ray = (f, r, df, dr) => {
       let cf = f + df, cr = r + dr;
       while (cf >= 1 && cf <= 8 && cr >= 1 && cr <= 8) {
         set.add(`${FILES[cf - 1]}${cr}`);
-        if (findPieceAt(board, cf, cr)) break;
+        if (m.get(`${cf}${cr}`)) break;
         cf += df; cr += dr;
       }
     };
-    for (const p of queryPieces(board)) {
-      const cls = Array.from(p.classList || []);
-      const pc = cls.find(c => /^[wb][pnbrqk]$/i.test(c));
-      const sq = cls.find(c => /^square-[1-8][1-8]$/.test(c));
-      if (!pc || !sq || pc[0].toLowerCase() !== color) continue;
-      const t = pc[1].toLowerCase(), f = parseInt(sq[7], 10), r = parseInt(sq[8], 10);
-      if (t === 'p') { const d = color === 'w' ? 1 : -1; add(f - 1, r + d); add(f + 1, r + d); }
-      else if (t === 'n') for (const [df, dr] of [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]) add(f + df, r + dr);
-      else if (t === 'b') for (const [df, dr] of [[1,1],[1,-1],[-1,1],[-1,-1]]) ray(f, r, df, dr);
-      else if (t === 'r') for (const [df, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) ray(f, r, df, dr);
-      else if (t === 'q') for (const [df, dr] of [[1,1],[1,-1],[-1,1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]]) ray(f, r, df, dr);
-      else if (t === 'k') for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) if (df || dr) add(f + df, r + dr);
-    }
+
+    m.forEach((v, k) => {
+      if (v.color !== color) return;
+      const f = parseInt(k[0], 10), r = parseInt(k[1], 10), t = v.type;
+      if (t === 'p') {
+        const d = color === 'w' ? 1 : -1;
+        add(f - 1, r + d); add(f + 1, r + d);
+      } else if (t === 'n') {
+        for (const [df, dr] of [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]) add(f + df, r + dr);
+      } else if (t === 'b') {
+        for (const [df, dr] of [[1,1],[1,-1],[-1,1],[-1,-1]]) ray(f, r, df, dr);
+      } else if (t === 'r') {
+        for (const [df, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) ray(f, r, df, dr);
+      } else if (t === 'q') {
+        for (const [df, dr] of [[1,1],[1,-1],[-1,1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]]) ray(f, r, df, dr);
+      } else if (t === 'k') {
+        for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) if (df || dr) add(f + df, r + dr);
+      }
+    });
     return set;
   }
 
@@ -746,20 +838,21 @@
   }
 
   function kingInfo(board, color) {
-    for (const p of queryPieces(board)) {
-      const cls = Array.from(p.classList || []);
-      if (!cls.some(c => c.toLowerCase() === `${color}k`)) continue;
-      const sq = cls.find(c => /^square-[1-8][1-8]$/.test(c));
-      if (!sq) continue;
-      const f = parseInt(sq[7], 10), r = parseInt(sq[8], 10);
-      return { f, r, onEdge: f === 1 || f === 8 || r === 1 || r === 8, inCorner: (f === 1 || f === 8) && (r === 1 || r === 8) };
-    }
-    return null;
+    const m = scanBoardPieces(board);
+    let found = null;
+    m.forEach((v, k) => {
+      if (!found && v.color === color && v.type === 'k') {
+        const f = parseInt(k[0], 10), r = parseInt(k[1], 10);
+        found = { f, r, onEdge: f === 1 || f === 8 || r === 1 || r === 8, inCorner: (f === 1 || f === 8) && (r === 1 || r === 8) };
+      }
+    });
+    return found;
   }
 
   function givesCheck(board, mv, attacker) {
     if (!board || !mv || mv.length < 4) return false;
-    const eK = kingInfo(board, attacker === 'w' ? 'b' : 'w'); if (!eK) return false;
+    const eK = kingInfo(board, attacker === 'w' ? 'b' : 'w');
+    if (!eK) return false;
     const tc = FILE_MAP[mv[2]], tr = parseInt(mv[3], 10);
     const mp = pieceAt(board, mv.slice(0, 2));
     const t = mp ? mp.type : 'q';
@@ -768,15 +861,20 @@
     if (t === 'b') return df === dr && df > 0;
     if (t === 'r') return (tc === eK.f || tr === eK.r) && (df + dr > 0);
     if (t === 'q') return ((df === dr || tc === eK.f || tr === eK.r) && (df + dr > 0));
-    if (t === 'p') { const d = attacker === 'w' ? 1 : -1; return dr === 0 && (tr - eK.r) === -d && df === 1; }
+    if (t === 'p') {
+      const d = attacker === 'w' ? 1 : -1;
+      return dr === 0 && (tr - eK.r) === -d && df === 1;
+    }
     return false;
   }
 
   function opensKingShield(mv, board, turn) {
     if (!board || !mv || mv.length < 4) return false;
     const from = mv.slice(0, 2), to = mv.slice(2, 4);
-    const mp = pieceAt(board, from); if (!mp || mp.color !== turn) return false;
-    const myK = kingInfo(board, turn); if (!myK) return false;
+    const mp = pieceAt(board, from);
+    if (!mp || mp.color !== turn) return false;
+    const myK = kingInfo(board, turn);
+    if (!myK) return false;
     const ff = FILE_MAP[from[0]], fr = parseInt(from[1], 10), tf = FILE_MAP[to[0]], tr = parseInt(to[1], 10);
     if (!ff || !fr || !tf || !tr) return false;
     const nearKing = Math.abs(ff - myK.f) <= 1 && Math.abs(fr - myK.r) <= 2;
@@ -791,36 +889,62 @@
     let adj = cand.score;
     const elo = getActiveElo();
     if (CFG.profile === 'stockfish' && !CFG.antiBlunder) return adj;
-    const mv = cand.move; if (!mv || mv.length < 4) return adj;
+    const mv = cand.move;
+    if (!mv || mv.length < 4) return adj;
+
     const from = mv.slice(0, 2), to = mv.slice(2, 4);
     const mp = pieceAt(board, from), tp = pieceAt(board, to);
     const pv = PIECE_VAL[mp ? mp.type : 'p'] || 1;
     const isFull = CFG.profile === 'full' || mateRushActive;
-    const eloScale = isFull ? 1.35 : Math.max(0.25, Math.min(1.25, (elo - ELO_MIN) / 2400));
-    if (mp && eAtk.has(from)) { if (!eAtk.has(to)) adj += pv * 1.25 * eloScale; else if (mAtk.has(to)) adj += pv * 0.4 * eloScale; }
-    if (eAtk.has(to)) {
-      if (!mAtk.has(to)) adj -= pv * 1.4 * eloScale;
-      else { const cv = tp ? PIECE_VAL[tp.type] || 0 : 0; if (pv > cv + 0.35) adj -= (pv - cv) * 0.9 * eloScale; }
+    const eloScale = isFull ? 1.4 : Math.max(0.25, Math.min(1.25, (elo - ELO_MIN) / 2400));
+
+    // Rescue threatened piece
+    if (mp && eAtk.has(from)) {
+      if (!eAtk.has(to)) adj += pv * 1.35 * eloScale;
+      else if (mAtk.has(to)) adj += pv * 0.45 * eloScale;
     }
+
+    // Avoid hanging piece
+    if (eAtk.has(to)) {
+      if (!mAtk.has(to)) adj -= pv * 1.55 * eloScale;
+      else {
+        const cv = tp ? PIECE_VAL[tp.type] || 0 : 0;
+        if (pv > cv + 0.35) adj -= (pv - cv) * 1.0 * eloScale;
+      }
+    }
+
+    // Reward clean captures
     if (tp && tp.color !== turn) {
       const tv = PIECE_VAL[tp.type] || 1;
-      adj += Math.min(3.5, tv * 0.5 * eloScale);
-      if (!eAtk.has(to)) adj += tv * 0.7 * eloScale;
+      adj += Math.min(4.0, tv * 0.55 * eloScale);
+      if (!eAtk.has(to)) adj += tv * 0.75 * eloScale;
     }
-    if (isFull && opensKingShield(mv, board, turn)) adj -= 1.65;
+
+    // King safety
+    if ((isFull || elo >= 1900) && opensKingShield(mv, board, turn)) {
+      adj -= isFull ? 1.85 : 0.9;
+    }
+
     const eK = kingInfo(board, turn === 'w' ? 'b' : 'w');
     const chk = givesCheck(board, mv, turn);
     const tf = FILE_MAP[to[0]], tr = parseInt(to[1], 10);
     if (eK && tf && tr) {
       const dist = Math.abs(tf - eK.f) + Math.abs(tr - eK.r);
-      if (dist <= 2) adj += 1.2 * eloScale; else if (dist <= 4) adj += 0.5 * eloScale;
+      if (dist <= 2) adj += 1.25 * eloScale;
+      else if (dist <= 4) adj += 0.5 * eloScale;
     }
-    if (cand.isMate && cand.mateIn > 0) adj += (isFull ? 42 : 35) - Math.min(cand.mateIn, 10);
-    else if (eK && (eK.onEdge || eK.inCorner)) {
+
+    if (cand.isMate && cand.mateIn > 0) {
+      adj += (isFull ? 50 : 38) - Math.min(cand.mateIn, 10);
+    } else if (eK && (eK.onEdge || eK.inCorner)) {
       const fk = (fen || '').split(' ').slice(0, 2).join(' ');
       const prev = recentChecks.get(fk);
-      if (chk) { if (prev === mv || (!cand.isMate && adj < 4.5)) adj -= 2.5; else adj += 0.5; }
+      if (chk) {
+        if (prev === mv || (!cand.isMate && adj < 4.5)) adj -= 2.6;
+        else adj += 0.6;
+      }
     }
+
     return adj;
   }
 
@@ -829,15 +953,21 @@
     const weakness = 1 - ((elo - ELO_MIN) / (1320 - ELO_MIN));
     const temp = 0.5 + weakness * 4.5;
     const maxScore = ranked[0].adj;
-    const weights = ranked.map((item, idx) => Math.exp(-Math.max(0, maxScore - item.adj) / temp) * (1 + weakness * idx * 0.35));
+    const weights = ranked.map((item, idx) =>
+      Math.exp(-Math.max(0, maxScore - item.adj) / temp) * (1 + weakness * idx * 0.35)
+    );
     const total = weights.reduce((a, b) => a + b, 0);
     let r = Math.random() * total;
-    for (let i = 0; i < ranked.length; i++) { r -= weights[i]; if (r <= 0) return ranked[i].c; }
+    for (let i = 0; i < ranked.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return ranked[i].c;
+    }
     return ranked[ranked.length - 1].c;
   }
 
   function classifyMissPattern(item, bestEntry, board, turn, eAtk, mAtk, maxLevel) {
-    const mv = item.c.move; if (!board || !mv || mv.length < 4) return null;
+    const mv = item.c.move;
+    if (!board || !mv || mv.length < 4) return null;
     const from = mv.slice(0, 2), to = mv.slice(2, 4);
     const mp = pieceAt(board, from), tp = pieceAt(board, to);
     if (!mp || mp.color !== turn || mp.type === 'q' || mp.type === 'k') return null;
@@ -859,7 +989,7 @@
     const elo = getActiveElo();
     const bestEntry = ranked[0];
     if (bestEntry.c.isMate && bestEntry.c.mateIn > 0 && bestEntry.c.mateIn <= 6 && elo >= 900) return { move: bestEntry.c, slipped: false, reason: '' };
-    if (bestEntry.c.score < -3.0 && elo >= 1000) return { move: bestEntry.c, slipped: false, reason: '' };
+    if (bestEntry.c.score < -2.5 && elo >= 1000) return { move: bestEntry.c, slipped: false, reason: '' };
     const myK = kingInfo(board, turn);
     const myKingInCheck = myK ? eAtk.has(`${FILES[myK.f - 1]}${myK.r}`) : false;
     const minSpacing = elo < 900 ? 2 : elo < 1600 ? 3 : elo < 2300 ? 4 : 6;
@@ -892,8 +1022,16 @@
     const board = getBoard(), turn = getTurn(fen);
     const eAtk = getAttacked(board, turn === 'w' ? 'b' : 'w', fen);
     const mAtk = getAttacked(board, turn, fen);
-    const ranked = raw.filter(c => c && c.move).map(c => ({ c, adj: scoreMove(c, board, turn, eAtk, mAtk, fen) })).sort((a, b) => b.adj - a.adj);
-    if (!ranked.length) { handleBest(engineBest, { score: 0, depth: 1, winPct: '50.0' }, tok, fen); return; }
+    const ranked = raw
+      .filter(c => c && c.move)
+      .map(c => ({ c, adj: scoreMove(c, board, turn, eAtk, mAtk, fen) }))
+      .sort((a, b) => b.adj - a.adj);
+
+    if (!ranked.length) {
+      handleBest(engineBest, { score: 0, depth: 1, winPct: '50.0' }, tok, fen);
+      return;
+    }
+
     let chosen = ranked[0].c, slipped = false, reason = '';
     if (CFG.profile === 'stockfish') {
       chosen = elo < 1320 ? (applyLowEloSelection(ranked, elo) || ranked[0].c) : ranked[0].c;
@@ -912,6 +1050,7 @@
     } else {
       movesSinceSlip++;
     }
+
     const fk = (fen || '').split(' ').slice(0, 2).join(' ');
     if (givesCheck(board, chosen.move, turn)) {
       recentChecks.set(fk, chosen.move);
@@ -923,34 +1062,32 @@
   }
 
   function fallbackMove(fen) {
-    const board = getBoard(); if (!board) return null;
+    const board = getBoard();
+    if (!board) return null;
     const turn = getTurn(fen);
     const eAtk = getAttacked(board, turn === 'w' ? 'b' : 'w', fen);
     const mAtk = getAttacked(board, turn, fen);
+    const m = scanBoardPieces(board);
     const cands = [];
+
     const tryAdd = (fromSq, f, r, nf, nr, promo = '') => {
       if (nf < 1 || nf > 8 || nr < 1 || nr > 8) return;
-      const tp = findPieceAt(board, nf, nr);
-      if (tp) {
-        const tc = Array.from(tp.classList || []).find(c => /^[wb][pnbrqk]$/i.test(c));
-        if (tc && tc[0].toLowerCase() === turn) return;
-      }
+      const tp = m.get(`${nf}${nr}`);
+      if (tp && tp.color === turn) return;
       cands.push({ move: `${fromSq}${FILES[nf - 1]}${nr}${promo}`, score: 0, depth: 1, isMate: false, mateIn: 0, winPct: '50.0' });
     };
-    for (const p of queryPieces(board)) {
-      const cls = Array.from(p.classList || []);
-      const pc = cls.find(c => /^[wb][pnbrqk]$/i.test(c));
-      const sq = cls.find(c => /^square-[1-8][1-8]$/.test(c));
-      if (!pc || !sq || pc[0].toLowerCase() !== turn) continue;
-      const f = parseInt(sq[7], 10), r = parseInt(sq[8], 10), t = pc[1].toLowerCase();
+
+    m.forEach((v, k) => {
+      if (v.color !== turn) return;
+      const f = parseInt(k[0], 10), r = parseInt(k[1], 10), t = v.type;
       const fromSq = `${FILES[f - 1]}${r}`;
       if (t === 'p') {
         const d = turn === 'w' ? 1 : -1;
         const promo = (r + d === 8 || r + d === 1) ? 'q' : '';
-        if (!findPieceAt(board, f, r + d)) tryAdd(fromSq, f, r, f, r + d, promo);
+        if (!m.get(`${f}${r + d}`)) tryAdd(fromSq, f, r, f, r + d, promo);
         for (const df of [-1, 1]) {
           const nf = f + df, nr = r + d;
-          if (nf >= 1 && nf <= 8 && nr >= 1 && nr <= 8 && findPieceAt(board, nf, nr)) tryAdd(fromSq, f, r, nf, nr, promo);
+          if (nf >= 1 && nf <= 8 && nr >= 1 && nr <= 8 && m.get(`${nf}${nr}`)) tryAdd(fromSq, f, r, nf, nr, promo);
         }
       } else if (t === 'n') {
         for (const [df, dr] of [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]) tryAdd(fromSq, f, r, f + df, r + dr);
@@ -963,14 +1100,15 @@
         for (const [df, dr] of dirs) {
           let cf = f + df, cr = r + dr;
           while (cf >= 1 && cf <= 8 && cr >= 1 && cr <= 8) {
-            const occ = findPieceAt(board, cf, cr);
+            const occ = m.get(`${cf}${cr}`);
             tryAdd(fromSq, f, r, cf, cr);
             if (occ) break;
             cf += df; cr += dr;
           }
         }
       }
-    }
+    });
+
     if (!cands.length) return null;
     cands.sort((a, b) => scoreMove(b, board, turn, eAtk, mAtk, fen) - scoreMove(a, board, turn, eAtk, mAtk, fen));
     return cands[0].move;
@@ -978,20 +1116,18 @@
 
   // ── BOARD / FEN ──────────────────────────────────────────────────────────────
   function isFlipped() {
-    const b = getBoard(); if (!b) return false;
+    const b = getBoard();
+    if (!b) return false;
     if (b.classList.contains('flipped') || b.hasAttribute('flipped')) return true;
     let bottomBlack = 0, bottomWhite = 0;
-    for (const p of queryPieces(b)) {
-      const cls = Array.from(p.classList || []);
-      const pc = cls.find(c => /^[wb][pnbrqk]$/i.test(c));
-      const sq = cls.find(c => /^square-[1-8][1-8]$/.test(c));
-      if (!pc || !sq) continue;
-      const rank = parseInt(sq[8], 10);
+    const m = scanBoardPieces(b);
+    m.forEach((v, k) => {
+      const rank = parseInt(k[1], 10);
       if (rank <= 2) {
-        if (pc[0].toLowerCase() === 'b') bottomBlack++;
-        if (pc[0].toLowerCase() === 'w') bottomWhite++;
+        if (v.color === 'b') bottomBlack++;
+        if (v.color === 'w') bottomWhite++;
       }
-    }
+    });
     return bottomBlack > bottomWhite;
   }
 
@@ -1002,7 +1138,11 @@
     if (!boardFen) return myColor();
     const mine = myColor(), opp = oppColor();
     if (lastMovedBoard) {
-      if (boardFen === lastMovedBoard) { lockedBoardHash = boardFen; lockedTurn = opp; return opp; }
+      if (boardFen === lastMovedBoard) {
+        lockedBoardHash = boardFen;
+        lockedTurn = opp;
+        return opp;
+      }
       lastMovedBoard = '';
     }
     const activeClock = document.querySelector('.clock-component.clock-player-turn, .player-turn .clock-component');
@@ -1011,59 +1151,52 @@
       if (cls.includes('white')) { lockedBoardHash = boardFen; lockedTurn = 'w'; return 'w'; }
       if (cls.includes('black')) { lockedBoardHash = boardFen; lockedTurn = 'b'; return 'b'; }
     }
-    lockedBoardHash = boardFen; lockedTurn = mine;
+    lockedBoardHash = boardFen;
+    lockedTurn = mine;
     return mine;
   }
 
   function fenFromDom(board) {
-    const b = board || getBoard(); if (!b) return null;
-    const pieces = queryPieces(b); if (!pieces.length) return null;
+    const b = board || getBoard();
+    if (!b) return null;
+    const m = scanBoardPieces(b);
+    if (!m.size) return null;
     let boardPart = '';
     for (let rank = 8; rank >= 1; rank--) {
       if (rank < 8) boardPart += '/';
+      let emptyRun = 0;
       for (let file = 1; file <= 8; file++) {
-        const p = findPieceAt(b, file, rank);
-        if (!p) {
-          const last = boardPart.slice(-1);
-          if (last && !isNaN(last) && last !== '/') boardPart = boardPart.slice(0, -1) + (parseInt(last, 10) + 1);
-          else boardPart += '1';
+        const entry = m.get(`${file}${rank}`);
+        if (!entry) {
+          emptyRun++;
         } else {
-          const c = Array.from(p.classList || []).find(cl => cl.length === 2 && /^[wb][pnbrqk]$/i.test(cl));
-          boardPart += c ? (c[0].toLowerCase() === 'w' ? c[1].toUpperCase() : c[1].toLowerCase()) : '1';
+          if (emptyRun > 0) { boardPart += String(emptyRun); emptyRun = 0; }
+          boardPart += entry.color === 'w' ? entry.type.toUpperCase() : entry.type;
         }
       }
+      if (emptyRun > 0) boardPart += String(emptyRun);
     }
     return `${boardPart} ${getStableTurn(boardPart)} - - 0 1`;
   }
 
-  function getFen() { const b = getBoard(); return b ? fenFromDom(b) : null; }
+  function getFen() {
+    const b = getBoard();
+    return b ? fenFromDom(b) : null;
+  }
+
   function getBoardPart(fen) { return fen ? (fen.split(' ')[0] || '') : ''; }
   function getTurn(fen) { return fen ? (fen.split(' ')[1] || myColor()) : myColor(); }
   function isMyTurn(fen) { return Boolean(fen) && getTurn(fen) === myColor(); }
 
-  // ── OVERLAYS (BLUE CORNER BRACKETS + DYNAMIC PERCENTAGE BADGE) ─────────────
+  // ── LOW-GPU PERSISTENT OVERLAY ───────────────────────────────────────────────
   function ensureHighlightStyle() {
     if (document.getElementById('cm-hl-style')) return;
     const st = document.createElement('style');
     st.id = 'cm-hl-style';
     st.textContent = `
-      .cm-hl{position:absolute;pointer-events:none}
-      .cm-hl-pct{
-        position:absolute;
-        top:-16px;
-        left:50%;
-        transform:translateX(-50%);
-        background:#222831;
-        color:#f1f5f9;
-        border:1px solid rgba(255,255,255,.16);
-        border-radius:6px 6px 0 0;
-        padding:2px 8px;
-        font:700 11px/1.15 system-ui,-apple-system,sans-serif;
-        pointer-events:none;
-        white-space:nowrap;
-        box-shadow:0 3px 8px rgba(0,0,0,.45);
-        letter-spacing:.01em;
-      }
+      .cm-hl-layer{position:absolute;pointer-events:none;overflow:visible}
+      .cm-hl-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;will-change:transform}
+      .cm-hl-pct{position:absolute;transform:translate(-50%,-100%);background:#1e242d;color:#f1f5f9;border:1px solid rgba(255,255,255,.16);border-radius:5px;padding:1px 6px;font:700 10.5px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;white-space:nowrap}
     `;
     (document.head || document.documentElement).appendChild(st);
   }
@@ -1072,37 +1205,67 @@
     if (!board) return null;
     const parent = board.parentElement;
     if (parent && parent !== document.body && parent !== document.documentElement) {
-      if (parent.style.position !== 'relative') parent.style.position = 'relative';
+      if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
       return parent;
     }
-    if (board.style.position !== 'relative') board.style.position = 'relative';
+    if (getComputedStyle(board).position === 'static') board.style.position = 'relative';
     return board;
   }
 
-  function getOverlayBox(board) {
+  function getOrCreateLayer(board) {
     ensureHighlightStyle();
-    const host = getArrowHost(board); if (!host || !board) return null;
-    let box = host.querySelector('.cm-arrow-layer');
-    if (!box) { box = document.createElement('div'); box.className = 'cm-arrow-layer'; host.appendChild(box); }
+    const host = getArrowHost(board);
+    if (!host) return null;
+    let layer = host.querySelector('.cm-hl-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.className = 'cm-hl-layer';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.classList.add('cm-hl-svg');
+      layer.appendChild(svg);
+      host.appendChild(layer);
+    }
     const bRect = board.getBoundingClientRect(), hRect = host.getBoundingClientRect();
-    const W = bRect.width || board.offsetWidth, H = bRect.height || board.offsetHeight;
-    box.style.cssText = `position:absolute;left:${bRect.left - hRect.left}px;top:${bRect.top - hRect.top}px;width:${W}px;height:${H}px;pointer-events:none;z-index:9999;overflow:visible`;
-    return { box, W, H };
+    const W = Math.round(bRect.width || board.offsetWidth);
+    const H = Math.round(bRect.height || board.offsetHeight);
+    if (!W || !H) return null;
+    const left = Math.round(bRect.left - hRect.left);
+    const top = Math.round(bRect.top - hRect.top);
+    layer.style.left = left + 'px';
+    layer.style.top = top + 'px';
+    layer.style.width = W + 'px';
+    layer.style.height = H + 'px';
+    layer.style.zIndex = '9999';
+    const svg = layer.querySelector('.cm-hl-svg');
+    return { layer, svg, W, H, left, top };
   }
 
   function clearArrows(type = 'all') {
-    if (type === 'all' || type === 'best') { clearTimeout(bestAppearTmr); document.querySelectorAll('.cm-best-arrow').forEach(e => e.remove()); }
-    if (type === 'all' || type === 'enemy') document.querySelectorAll('.cm-enemy-arrow').forEach(e => e.remove());
+    if (type === 'all' || type === 'best') {
+      clearTimeout(bestAppearTmr);
+      bResult = null;
+    }
+    if (type === 'all' || type === 'enemy') {
+      lastEnemyMoves = [];
+    }
+    lastOverlaySig = '';
+    const board = getBoard();
+    const ctx = board ? getOrCreateLayer(board) : null;
+    if (!ctx || !ctx.svg) return;
+    if (type === 'all') {
+      ctx.svg.innerHTML = '';
+      ctx.layer.querySelectorAll('.cm-hl-pct').forEach(el => el.remove());
+    } else if (type === 'best') {
+      ctx.svg.querySelectorAll('.cm-best-path').forEach(el => el.remove());
+      ctx.layer.querySelectorAll('.cm-hl-pct').forEach(el => el.remove());
+    } else if (type === 'enemy') {
+      ctx.svg.querySelectorAll('.cm-enemy-path').forEach(el => el.remove());
+    }
   }
 
   function sqTopLeft(file, rank, W, H, flipped) {
     const sw = W / 8, sh = H / 8;
     return { x: flipped ? (8 - file) * sw : (file - 1) * sw, y: flipped ? (rank - 1) * sh : (8 - rank) * sh, sw, sh };
-  }
-
-  function sqXY(file, rank, W, H, flipped) {
-    const sw = W / 8, sh = H / 8;
-    return { x: flipped ? (8 - file) * sw + sw / 2 : (file - 1) * sw + sw / 2, y: flipped ? (rank - 1) * sh + sh / 2 : (8 - rank) * sh + sh / 2 };
   }
 
   function isEnemyMove(board, mv) {
@@ -1113,87 +1276,108 @@
     return Boolean(pc && pc.color === oppColor());
   }
 
-  function drawSquareHighlight(sq, color, opacity, pct, cls, zIndex) {
-    if (!running || !sq || sq.length < 2) return false;
-    const board = getBoard(); if (!board) return false;
+  function buildCornerPaths(sq, W, H, flipped) {
+    if (!sq || sq.length < 2) return '';
     const fc = FILE_MAP[sq[0].toLowerCase()], fr = parseInt(sq[1], 10);
-    if (!fc || !fr) return false;
-    const infoBox = getOverlayBox(board); if (!infoBox) return false;
-    const { box, W, H } = infoBox;
-    if (!W || !H) return false;
-    const { x, y, sw, sh } = sqTopLeft(fc, fr, W, H, isFlipped());
-    const pad = sw * 0.06, arm = sw * 0.28, thick = sw * 0.075;
+    if (!fc || !fr) return '';
+    const { x, y, sw, sh } = sqTopLeft(fc, fr, W, H, flipped);
+    const pad = sw * 0.06, arm = sw * 0.28;
     const x0 = x + pad, y0 = y + pad, x1 = x + sw - pad, y1 = y + sh - pad;
-    const corners = [
-      `M${x0 + arm},${y0} L${x0},${y0} L${x0},${y0 + arm}`,
-      `M${x1 - arm},${y0} L${x1},${y0} L${x1},${y0 + arm}`,
-      `M${x1 - arm},${y1} L${x1},${y1} L${x1},${y1 - arm}`,
-      `M${x0 + arm},${y1} L${x0},${y1} L${x0},${y1 - arm}`,
-    ];
-    const svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svgEl.classList.add('cm-hl', cls);
-    svgEl.style.cssText = `position:absolute;top:0;left:0;width:${W}px;height:${H}px;pointer-events:none;z-index:${zIndex};overflow:visible`;
-    svgEl.innerHTML = corners.map(d => `<path d="${d}" stroke="${color}" stroke-width="${thick}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${opacity}"/>`).join('');
-    box.appendChild(svgEl);
-    if (pct !== null && pct !== undefined) {
-      const lbl = document.createElement('div');
-      lbl.className = 'cm-hl-pct ' + cls;
-      lbl.style.cssText = `left:${x + sw / 2}px;top:${y + pad - 14}px;z-index:${zIndex + 1};opacity:${Math.min(1, opacity + 0.1)}`;
-      lbl.textContent = pct + '%';
-      box.appendChild(lbl);
-    }
-    return true;
+    return [
+      `M${(x0 + arm).toFixed(1)},${y0.toFixed(1)} L${x0.toFixed(1)},${y0.toFixed(1)} L${x0.toFixed(1)},${(y0 + arm).toFixed(1)}`,
+      `M${(x1 - arm).toFixed(1)},${y0.toFixed(1)} L${x1.toFixed(1)},${y0.toFixed(1)} L${x1.toFixed(1)},${(y0 + arm).toFixed(1)}`,
+      `M${(x1 - arm).toFixed(1)},${y1.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} L${x1.toFixed(1)},${(y1 - arm).toFixed(1)}`,
+      `M${(x0 + arm).toFixed(1)},${y1.toFixed(1)} L${x0.toFixed(1)},${y1.toFixed(1)} L${x0.toFixed(1)},${(y1 - arm).toFixed(1)}`,
+    ].join(' ');
   }
 
-  function drawMoveHighlight(mv, color, opacity, pct, cls, zIndex) {
-    if (!running || !mv || mv.length < 4) return false;
-    drawSquareHighlight(mv.slice(0, 2), color, opacity * 0.65, null, cls, zIndex);
-    return drawSquareHighlight(mv.slice(2, 4), color, opacity, pct, cls, zIndex);
+  function renderOverlays() {
+    if (!running) return;
+    const board = getBoard();
+    if (!board) return;
+    const ctx = getOrCreateLayer(board);
+    if (!ctx || !ctx.svg) return;
+
+    const fen = getFen();
+    const mineTurn = isMyTurn(fen);
+    const bestMv = (mineTurn && bResult && bResult.mv) ? bResult.mv : '';
+    const bestPct = (mineTurn && bResult && bResult.info) ? (bResult.info.winPct || '') : '';
+    const bestColor = mateRushActive ? '#ef4444' : '#3b82f6';
+    const enemyList = (CFG.showEnemy && Array.isArray(lastEnemyMoves))
+      ? lastEnemyMoves.slice(0, Math.max(1, Math.min(5, CFG.multiPV || 3)))
+      : [];
+
+    const sig = `${ctx.W}x${ctx.H}|${isFlipped()}|${mineTurn}|${bestMv}|${bestPct}|${bestColor}|${enemyList.map(e => e.move).join(',')}`;
+    if (sig === lastOverlaySig) return;
+    lastOverlaySig = sig;
+
+    const { layer, svg, W, H } = ctx;
+    const thick = (W / 8) * 0.075;
+    let svgHtml = '';
+
+    // Enemy move brackets
+    enemyList.forEach((l, i) => {
+      if (!l || !l.move || l.move.length < 4) return;
+      const alpha = i === 0 ? 0.7 : i === 1 ? 0.44 : 0.28;
+      const pFrom = buildCornerPaths(l.move.slice(0, 2), W, H, isFlipped());
+      const pTo = buildCornerPaths(l.move.slice(2, 4), W, H, isFlipped());
+      if (pFrom) svgHtml += `<path class="cm-enemy-path" d="${pFrom}" stroke="#94a3b8" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${(alpha * 0.65).toFixed(2)}"/>`;
+      if (pTo) svgHtml += `<path class="cm-enemy-path" d="${pTo}" stroke="#94a3b8" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${alpha.toFixed(2)}"/>`;
+    });
+
+    // Best move brackets
+    layer.querySelectorAll('.cm-hl-pct').forEach(el => el.remove());
+    if (bestMv && bestMv.length >= 4) {
+      const pFrom = buildCornerPaths(bestMv.slice(0, 2), W, H, isFlipped());
+      const pTo = buildCornerPaths(bestMv.slice(2, 4), W, H, isFlipped());
+      if (pFrom) svgHtml += `<path class="cm-best-path" d="${pFrom}" stroke="${bestColor}" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.65"/>`;
+      if (pTo) svgHtml += `<path class="cm-best-path" d="${pTo}" stroke="${bestColor}" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.96"/>`;
+
+      if (bestPct) {
+        const fc = FILE_MAP[bestMv[2].toLowerCase()], fr = parseInt(bestMv[3], 10);
+        if (fc && fr) {
+          const { x, y, sw } = sqTopLeft(fc, fr, W, H, isFlipped());
+          const badge = document.createElement('div');
+          badge.className = 'cm-hl-pct';
+          badge.style.left = Math.round(x + sw / 2) + 'px';
+          badge.style.top = Math.max(12, Math.round(y + sw * 0.04)) + 'px';
+          badge.textContent = bestPct + '%';
+          layer.appendChild(badge);
+        }
+      }
+    }
+
+    svg.innerHTML = svgHtml;
   }
 
   function scheduleBestArrowAppear(mv, targetBoardHash, info) {
     clearTimeout(bestAppearTmr);
-    document.querySelectorAll('.cm-best-arrow').forEach(e => e.remove());
-    const delayMs = mateRushActive ? 120 : CFG.profile === 'full' ? 160 : ARROW_APPEAR_DELAY;
+    const delayMs = mateRushActive ? 90 : CFG.profile === 'full' ? 120 : ARROW_APPEAR_DELAY;
     bestAppearTmr = setTimeout(() => {
       if (!running) return;
       const curFen = getFen();
       if (!curFen || !isMyTurn(curFen) || getBoardPart(curFen) !== targetBoardHash) return;
-      if (document.querySelector('.cm-best-arrow')) return;
-      const ok = drawBestHighlight(mv, info);
-      if (!ok) { clearTimeout(arrowTmr); arrowTmr = setTimeout(() => syncArrowsNow(getFen()), 100); }
+      renderOverlays();
     }, delayMs);
   }
 
-  function drawBestHighlight(mv, info) {
-    if (!isMyTurn(getFen())) return false;
-    const color = mateRushActive ? '#ef4444' : '#3b82f6';
-    const pct = info ? (info.winPct || computeMoveWinPct(info, getFen())) : null;
-    return drawMoveHighlight(mv, color, 0.96, pct, 'cm-best-arrow', 30);
-  }
-
   function renderEnemyArrows(lines) {
-    clearArrows('enemy');
-    if (!CFG.showEnemy || !running || !Array.isArray(lines) || !lines.length) return;
-    const board = getBoard(); if (!board) return;
-    const seen = new Set();
-    const valid = lines.filter(l => l && l.move && l.move.length >= 4 && !seen.has(l.move) && seen.add(l.move) && isEnemyMove(board, l.move));
-    const count = Math.max(1, Math.min(5, CFG.multiPV || 3));
-    valid.slice(0, count).forEach((l, i) => {
-      const alpha = i === 0 ? 0.72 : i === 1 ? 0.45 : 0.3;
-      drawMoveHighlight(l.move, '#94a3b8', alpha, null, 'cm-enemy-arrow', 14);
-    });
+    if (!CFG.showEnemy || !running || !Array.isArray(lines)) return;
+    lastEnemyMoves = lines;
+    lastOverlaySig = '';
+    renderOverlays();
   }
 
   function syncArrowsNow(fen) {
     if (!running || !fen) return false;
-    const board = getBoard(); if (board) getOverlayBox(board);
     const bHash = getBoardPart(fen);
-    if (CFG.showEnemy && lastEnemyMoves.length && !document.querySelector('.cm-enemy-arrow')) renderEnemyArrows(lastEnemyMoves);
-    if (!isMyTurn(fen)) { clearArrows('best'); bResult = null; return false; }
+    if (!isMyTurn(fen)) {
+      bResult = null;
+      renderOverlays();
+      return false;
+    }
     if (bResult && getBoardPart(bResult.fen) === bHash && bResult.mv) {
-      if (document.querySelector('.cm-best-arrow')) return true;
-      scheduleBestArrowAppear(bResult.mv, bHash, bResult.info);
+      renderOverlays();
       return true;
     }
     return false;
@@ -1203,10 +1387,14 @@
   function handleBest(mv, info, tok, fenSnap) {
     if (tok !== bTok || !running) return;
     const fen = fenSnap || getFen();
-    if (!isMyTurn(fen)) { clearArrows('best'); bResult = null; return; }
+    if (!isMyTurn(fen)) {
+      clearArrows('best');
+      return;
+    }
     const bHash = getBoardPart(fen);
     const winPct = computeMoveWinPct(info, fen);
     const normInfo = { ...(info || {}), winPct };
+
     if (bResult && getBoardPart(bResult.fen) === bHash && bResult.mv) {
       mv = bResult.mv;
       info = bResult.info || normInfo;
@@ -1214,7 +1402,8 @@
       info = normInfo;
       bResult = { mv, info, fen };
     }
-    if (!document.querySelector('.cm-best-arrow')) scheduleBestArrowAppear(mv, bHash, info);
+
+    scheduleBestArrowAppear(mv, bHash, info);
     const sc = info ? (info.isMate ? `M${info.mateIn}` : (info.score >= 0 ? '+' : '') + info.score.toFixed(2)) : '+0.00';
     updatePillEval(mv, info ? info.score : 0, info ? info.isMate : false, info ? info.mateIn : 0);
     setStatus(`${formatMoveLabel(mv)} ${sc} (${info.winPct}%)`);
@@ -1224,7 +1413,8 @@
   function handleEnemy(lines, tok, fenSnap) {
     if (!running || !CFG.showEnemy) return;
     if (tok && tok !== eTok && secBusy) return;
-    const board = getBoard(); if (!board) return;
+    const board = getBoard();
+    if (!board) return;
     const fNow = getFen() || fenSnap;
     const bHash = getBoardPart(fNow);
     const seen = new Set();
@@ -1232,14 +1422,17 @@
       .filter(l => l && l.move && l.move.length >= 4 && isEnemyMove(board, l.move) && !seen.has(l.move) && seen.add(l.move))
       .sort((a, b) => b.score - a.score);
     const picked = sorted.length ? sorted.slice(0, Math.max(1, CFG.multiPV || 3)) : fallbackEnemyMoves(fNow);
-    lastEnemyMoves = picked; lastEnemyBoardKey = bHash; enemyAnalyzedForBoard = bHash;
-    renderEnemyArrows(picked);
+
+    lastEnemyMoves = picked;
+    lastEnemyBoardKey = bHash;
+    enemyAnalyzedForBoard = bHash;
+    lastOverlaySig = '';
+    renderOverlays();
 
     if (picked.length && prevBestScoreForUs !== null) {
       const topLine = picked[0];
       triggerEnemyEvalToast(topLine.move, -(topLine.score || 0), topLine.isMate, topLine.mateIn);
     }
-
     if (!isMyTurn(fNow) && picked[0]) {
       const ev = evalLabel(-(picked[0].score || 0), picked[0].isMate, picked[0].mateIn);
       setStatus(`${formatMoveLabel(picked[0].move)} ${ev}`);
@@ -1253,13 +1446,13 @@
     try {
       if (board.shadowRoot && typeof board.shadowRoot.elementFromPoint === 'function') {
         const sEl = board.shadowRoot.elementFromPoint(x, y);
-        if (sEl && !sEl.classList.contains('cm-arrow-svg')) target = sEl;
+        if (sEl && !sEl.closest('.cm-hl-layer')) target = sEl;
       }
     } catch (e) {}
     if (target === board) {
       try {
         const dEl = document.elementFromPoint(x, y);
-        if (dEl && !dEl.classList.contains('cm-arrow-svg') && !dEl.closest('.cm-arrow-layer')) target = dEl;
+        if (dEl && !dEl.closest('.cm-hl-layer')) target = dEl;
       } catch (e) {}
     }
     const base = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: 1, view: window };
@@ -1271,35 +1464,62 @@
 
   function computeSquareCenter(rect, fileNum, rankNum, fl, p, allowJitter) {
     const sw = rect.width / 8, sh = rect.height / 8;
-    const pt = sqXY(fileNum, rankNum, rect.width, rect.height, fl);
+    const pt = sqTopLeft(fileNum, rankNum, rect.width, rect.height, fl);
     const jx = allowJitter ? (Math.random() - 0.5) * sw * p.jScale : 0;
     const jy = allowJitter ? (Math.random() - 0.5) * sh * p.jScale : 0;
-    return { x: Math.min(rect.right - 2, Math.max(rect.left + 2, rect.left + pt.x + jx)), y: Math.min(rect.bottom - 2, Math.max(rect.top + 2, rect.top + pt.y + jy)) };
+    return {
+      x: Math.min(rect.right - 2, Math.max(rect.left + 2, rect.left + pt.x + sw / 2 + jx)),
+      y: Math.min(rect.bottom - 2, Math.max(rect.top + 2, rect.top + pt.y + sh / 2 + jy)),
+    };
   }
 
   function execMove(mv, isRetry = false) {
     const curFenNow = getFen();
-    if (!curFenNow || !isMyTurn(curFenNow)) { autoMovePending = false; return; }
+    if (!curFenNow || !isMyTurn(curFenNow)) {
+      autoMovePending = false;
+      return;
+    }
     const beforeBoardHash = getBoardPart(curFenNow);
     const board = getBoard();
-    if (!board || !mv || mv.length < 4) { autoMovePending = false; return; }
-    const fc = FILE_MAP[mv[0].toLowerCase()], fr = parseInt(mv[1], 10), tc = FILE_MAP[mv[2].toLowerCase()], tr = parseInt(mv[3], 10);
-    if (!fc || !fr || !tc || !tr) { autoMovePending = false; return; }
+    if (!board || !mv || mv.length < 4) {
+      autoMovePending = false;
+      return;
+    }
+    const fc = FILE_MAP[mv[0].toLowerCase()], fr = parseInt(mv[1], 10);
+    const tc = FILE_MAP[mv[2].toLowerCase()], tr = parseInt(mv[3], 10);
+    if (!fc || !fr || !tc || !tr) {
+      autoMovePending = false;
+      return;
+    }
     const rect = board.getBoundingClientRect();
-    if (!rect.width || !rect.height) { autoMovePending = false; return; }
-    const p = mateRushActive ? { hop: 65, jitter: 15, jScale: 0.03 } : CFG.profile === 'full' ? { hop: 65, jitter: 20, jScale: 0.04 } : (PACE[CFG.pace] || PACE.medium);
+    if (!rect.width || !rect.height) {
+      autoMovePending = false;
+      return;
+    }
+
+    const p = mateRushActive
+      ? { hop: 60, jitter: 12, jScale: 0.02 }
+      : CFG.profile === 'full'
+        ? { hop: 65, jitter: 18, jScale: 0.03 }
+        : (PACE[CFG.pace] || PACE.medium);
+
     const fl = isFlipped();
     const fromPt = computeSquareCenter(rect, fc, fr, fl, p, !isRetry);
     const toPtCoord = computeSquareCenter(rect, tc, tr, fl, p, !isRetry);
-    const hop = Math.max(60, p.hop + Math.random() * p.jitter);
+    const hop = Math.max(55, p.hop + Math.random() * p.jitter);
+
     tapPoint(board, fromPt.x, fromPt.y, 11);
     clearTimeout(moveTmr);
     moveTmr = setTimeout(() => {
       try {
         const curBoard = getBoard(), fCheck = getFen();
-        if (!curBoard || !fCheck || !isMyTurn(fCheck)) { autoMovePending = false; return; }
+        if (!curBoard || !fCheck || !isMyTurn(fCheck)) {
+          autoMovePending = false;
+          return;
+        }
         tapPoint(curBoard, toPtCoord.x, toPtCoord.y, 12);
-        setTimeout(() => handlePromo(mv[4] || 'q'), mateRushActive ? 80 : 200);
+        setTimeout(() => handlePromo(mv[4] || 'q'), mateRushActive ? 75 : 190);
+
         clearTimeout(retryTmr);
         retryTmr = setTimeout(() => {
           try {
@@ -1309,22 +1529,36 @@
               return;
             }
             if (afterBoardHash && afterBoardHash !== beforeBoardHash) {
-              lastMovedBoard = afterBoardHash; lockedBoardHash = afterBoardHash; lockedTurn = oppColor();
-              clearArrows('best'); bResult = null;
+              lastMovedBoard = afterBoardHash;
+              lockedBoardHash = afterBoardHash;
+              lockedTurn = oppColor();
+              bResult = null;
+              lastOverlaySig = '';
+              if (mateRushActive) scheduleMateRetry(350);
             }
-          } finally { autoMovePending = false; }
-        }, 250);
-      } catch (e) { autoMovePending = false; }
+          } finally {
+            autoMovePending = false;
+          }
+        }, 240);
+      } catch (e) {
+        autoMovePending = false;
+      }
     }, hop);
   }
 
   function handlePromo(promoChar) {
     const ch = (promoChar || 'q').toLowerCase();
     const board = getBoard();
-    const roots = [document]; if (board && board.shadowRoot) roots.push(board.shadowRoot);
+    const roots = [document];
+    if (board && board.shadowRoot) roots.push(board.shadowRoot);
     const selectors = [`.promotion-piece.w${ch}`, `.promotion-piece.b${ch}`, `[data-piece="${ch}"]`, `[data-piece="${ch.toUpperCase()}"]`, '.promotion-piece'];
-    for (const root of roots) for (const sel of selectors) {
-      try { const el = root.querySelector(sel); if (el) { el.click(); return; } } catch (e) {}
+    for (const root of roots) {
+      for (const sel of selectors) {
+        try {
+          const el = root.querySelector(sel);
+          if (el) { el.click(); return; }
+        } catch (e) {}
+      }
     }
   }
 
@@ -1339,43 +1573,70 @@
       try {
         const cf = getFen();
         if ((!CFG.autoMove && !mateRushActive) || !running || !cf || !isMyTurn(cf) || getBoardPart(cf) !== bHash) {
-          autoMovePending = false; setStatus('Cancel'); return;
+          autoMovePending = false;
+          setStatus('Cancel');
+          return;
         }
         lastExec = Date.now();
         execMove(mv, false);
         setStatus(`${formatMoveLabel(mv)} (${delay}ms)`);
-      } catch (e) { autoMovePending = false; setStatus('Error'); }
+      } catch (e) {
+        autoMovePending = false;
+        setStatus('Error');
+      }
     }, delay);
   }
 
-  // ── MAIN LOOP ────────────────────────────────────────────────────────────────
+  // ── MAIN LOOP (LOW GPU / SMART POLLING) ──────────────────────────────────────
   let loopIv = null, rafPend = false, running = false, lastBoardHash = '';
 
   function tick() {
     if (!running || rafPend) return;
     rafPend = true;
     requestAnimationFrame(() => {
-      rafPend = false; if (!running) return;
-      const fen = getFen();
-      if (!fen) { clearArrows('best'); setStatus('No board'); return; }
+      rafPend = false;
+      if (!running) return;
+      const board = getBoard();
+      const fen = board ? fenFromDom(board) : null;
+      if (!fen) {
+        clearArrows('best');
+        setStatus('No board');
+        return;
+      }
 
-      if (mainBusy && Date.now() - mainStartedAt > 1400) mainBusy = false;
-      if (secBusy && Date.now() - secStartedAt > 900) secBusy = false;
+      if (isGameOverBoard(board)) {
+        if (mateRushActive) stopMateRush('Checkmate');
+        return;
+      }
 
-      const bHash = getBoardPart(fen), myTurnNow = isMyTurn(fen);
+      if (mainBusy && Date.now() - mainStartedAt > 1800) {
+        mainBusy = false;
+        mateRushSearching = false;
+      }
+      if (secBusy && Date.now() - secStartedAt > 1000) secBusy = false;
+
+      const bHash = getBoardPart(fen);
+      const myTurnNow = isMyTurn(fen);
 
       if (CFG.showEnemy && enemyAnalyzedForBoard !== bHash && !secBusy) {
         askEnemy(fen);
       }
 
       if (!myTurnNow) {
-        clearTimeout(moveTmr); clearTimeout(retryTmr); clearTimeout(bestAppearTmr);
-        autoMovePending = false; clearArrows('best'); bResult = null;
-        if (CFG.showEnemy && lastEnemyMoves.length && !document.querySelector('.cm-enemy-arrow')) {
-          renderEnemyArrows(lastEnemyMoves);
-        }
+        clearTimeout(moveTmr);
+        clearTimeout(retryTmr);
+        clearTimeout(bestAppearTmr);
+        autoMovePending = false;
+        bResult = null;
+        renderOverlays();
         const pred = lastEnemyMoves[0] ? `${formatMoveLabel(lastEnemyMoves[0].move)} · Opp` : 'Opp turn';
         setStatus(pred);
+        return;
+      }
+
+      if (mateRushActive && !mateRushSearching && !autoMovePending && (bHash !== lastBoardHash || !bResult)) {
+        lastBoardHash = bHash;
+        askMateRush(fen);
         return;
       }
 
@@ -1391,22 +1652,40 @@
         return;
       }
 
-      lastBoardHash = bHash; bResult = null; atkCacheKey = '';
-      clearArrows('best');
+      lastBoardHash = bHash;
+      bResult = null;
+      atkCacheKey = '';
+      lastOverlaySig = '';
       setStatus(`d${getEffectiveEngineParams().depth} · ${getActiveElo()}`);
       askBest(fen);
     });
   }
 
   function getLoopMs() {
-    return (CFG.profile === 'full' || mateRushActive) ? 200 : 280;
+    if (mateRushActive) return 260;
+    if (CFG.profile === 'full') return 280;
+    return 380;
   }
 
   function startLoop() {
     if (running) return;
-    clampDelay(); running = true; lastBoardHash = ''; lastMovedBoard = ''; lockedBoardHash = ''; lockedTurn = myColor();
-    lastEnemyBoardKey = ''; enemyAnalyzedForBoard = ''; lastEnemyMoves = []; bResult = null; movesSinceSlip = 4;
-    mainBusy = false; secBusy = false; prevBestScoreForUs = null; atkCacheKey = '';
+    clampDelay();
+    running = true;
+    lastBoardHash = '';
+    lastMovedBoard = '';
+    lockedBoardHash = '';
+    lockedTurn = myColor();
+    lastEnemyBoardKey = '';
+    enemyAnalyzedForBoard = '';
+    lastEnemyMoves = [];
+    lastOverlaySig = '';
+    bResult = null;
+    movesSinceSlip = 4;
+    mainBusy = false;
+    secBusy = false;
+    mateRushSearching = false;
+    prevBestScoreForUs = null;
+    atkCacheKey = '';
     tick();
     loopIv = setInterval(tick, getLoopMs());
     setStatus('Active');
@@ -1417,16 +1696,36 @@
   }
 
   function stopLoop() {
-    running = false; rafPend = false; clearInterval(loopIv);
-    clearTimeout(moveTmr); clearTimeout(retryTmr); clearTimeout(watchdog);
-    clearTimeout(enemyWatchdog); clearTimeout(arrowTmr); clearTimeout(bestAppearTmr); clearTimeout(mateRushTmr);
-    autoMovePending = false; mateRushActive = false; CFG.mateRush = false;
-    mainBusy = false; secBusy = false; bTok++; eTok++;
-    lastEnemyBoardKey = ''; enemyAnalyzedForBoard = ''; bResult = null; lastEnemyMoves = []; prevBestScoreForUs = null; atkCacheKey = '';
-    clearArrows('all'); document.querySelectorAll('.cm-arrow-layer').forEach(e => e.remove());
+    running = false;
+    rafPend = false;
+    clearInterval(loopIv);
+    clearTimeout(moveTmr);
+    clearTimeout(retryTmr);
+    clearTimeout(watchdog);
+    clearTimeout(enemyWatchdog);
+    clearTimeout(bestAppearTmr);
+    clearTimeout(mateRetryTmr);
+    autoMovePending = false;
+    mateRushActive = false;
+    mateRushSearching = false;
+    mateRushTargetFen = '';
+    CFG.mateRush = false;
+    mainBusy = false;
+    secBusy = false;
+    bTok++;
+    eTok++;
+    lastEnemyBoardKey = '';
+    enemyAnalyzedForBoard = '';
+    bResult = null;
+    lastEnemyMoves = [];
+    lastOverlaySig = '';
+    prevBestScoreForUs = null;
+    atkCacheKey = '';
+    document.querySelectorAll('.cm-hl-layer').forEach(e => e.remove());
     if (engMain) { try { engMain.postMessage('stop'); } catch (e) {} }
     if (engSec) { try { engSec.postMessage('stop'); } catch (e) {} }
-    setStatus('Paused'); updateMateRushButton(false, 0);
+    setStatus('Paused');
+    updateMateRushButton(false, 0);
     const pBtn = document.getElementById('cm-pill-pause');
     if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
     const d = document.getElementById('cm-pill-dot');
@@ -1462,7 +1761,8 @@
     const eloSlider = document.getElementById('cm-elo-r'), eloInput = document.getElementById('cm-elo-in');
     const eloTier = document.getElementById('cm-elo-tier'), eloBox = document.getElementById('cm-elo-box');
     if (eloSlider) {
-      eloSlider.value = String(activeElo); eloSlider.disabled = isFull;
+      eloSlider.value = String(activeElo);
+      eloSlider.disabled = isFull;
       eloSlider.style.setProperty('--pct', (((activeElo - ELO_MIN) / (ELO_MAX - ELO_MIN)) * 100) + '%');
     }
     if (eloInput && commitInput) eloInput.value = String(activeElo);
@@ -1473,20 +1773,35 @@
 
   function syncProfileUI() {
     document.querySelectorAll('.cm-pc').forEach(c => c.classList.toggle('on', c.dataset.prof === CFG.profile));
-    const missWrap = document.getElementById('cm-miss-wrap'); if (missWrap) missWrap.style.display = CFG.profile === 'human' ? 'block' : 'none';
+    const missWrap = document.getElementById('cm-miss-wrap');
+    if (missWrap) missWrap.style.display = CFG.profile === 'human' ? 'block' : 'none';
     const abRow = document.getElementById('cm-ab-row');
     if (abRow) {
-      if (CFG.profile === 'full') { CFG.antiBlunder = true; const abEl = document.getElementById('cm-ab'); if (abEl) abEl.checked = true; }
+      if (CFG.profile === 'full') {
+        CFG.antiBlunder = true;
+        const abEl = document.getElementById('cm-ab');
+        if (abEl) abEl.checked = true;
+      }
       abRow.style.opacity = CFG.profile === 'full' ? '0.55' : '1';
     }
-    syncEloUI(true); syncDelays(); syncPace();
+    syncEloUI(true);
+    syncDelays();
+    syncPace();
   }
 
   function applyProfile(key) {
     if (!PROFILES[key]) return;
-    CFG.profile = key; if (key === 'full') CFG.antiBlunder = true;
-    syncProfileUI(); applyEloToEngine();
-    if (running) { clearInterval(loopIv); loopIv = setInterval(tick, getLoopMs()); lastBoardHash = ''; bResult = null; tick(); }
+    CFG.profile = key;
+    if (key === 'full') CFG.antiBlunder = true;
+    syncProfileUI();
+    applyEloToEngine();
+    if (running) {
+      clearInterval(loopIv);
+      loopIv = setInterval(tick, getLoopMs());
+      lastBoardHash = '';
+      bResult = null;
+      tick();
+    }
   }
 
   function syncDelays() {
@@ -1494,28 +1809,38 @@
     const fields = { delayMin: 'cm-mn', delayMax: 'cm-mx' }, labels = { delayMin: 'cm-mnv', delayMax: 'cm-mxv' };
     for (const [k, id] of Object.entries(fields)) { const el = document.getElementById(id); if (el) el.value = String(CFG[k]); }
     for (const [k, id] of Object.entries(labels)) { const el = document.getElementById(id); if (el) el.textContent = CFG[k] + 'ms'; }
-    const ri = document.getElementById('cm-ri'); if (ri) ri.textContent = CFG.profile === 'full' ? `Full: ${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms` : `${CFG.delayMin}–${CFG.delayMax}ms`;
+    const ri = document.getElementById('cm-ri');
+    if (ri) ri.textContent = CFG.profile === 'full' ? `Full: ${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms` : `${CFG.delayMin}–${CFG.delayMax}ms`;
   }
 
   function syncPace() {
     document.querySelectorAll('.cm-pb').forEach(b => b.classList.toggle('on', b.dataset.p === CFG.pace));
     const p = PACE[CFG.pace] || PACE.medium;
-    const pi = document.getElementById('cm-pi'); if (pi) pi.textContent = CFG.profile === 'full' ? `Full (${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms)` : `${p.min}–${p.max}ms`;
+    const pi = document.getElementById('cm-pi');
+    if (pi) pi.textContent = CFG.profile === 'full' ? `Full (${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms)` : `${p.min}–${p.max}ms`;
   }
 
   function applyPace(key) {
-    const p = PACE[key]; if (!p) return;
-    CFG.pace = key; CFG.delayMin = p.min; CFG.delayMax = p.max; clampDelay(); syncDelays(); syncPace();
+    const p = PACE[key];
+    if (!p) return;
+    CFG.pace = key;
+    CFG.delayMin = p.min;
+    CFG.delayMax = p.max;
+    clampDelay();
+    syncDelays();
+    syncPace();
   }
 
   function sw(id, key, onChange) {
-    const el = document.getElementById(id); if (!el) return;
+    const el = document.getElementById(id);
+    if (!el) return;
     el.checked = CFG[key];
     el.onchange = e => { CFG[key] = e.target.checked; if (onChange) onChange(e.target.checked); };
   }
 
   function sl(id, lbId, suf, key, onChange) {
-    const el = document.getElementById(id), lb = document.getElementById(lbId); if (!el) return;
+    const el = document.getElementById(id), lb = document.getElementById(lbId);
+    if (!el) return;
     el.value = String(CFG[key]);
     el.oninput = e => { CFG[key] = parseInt(e.target.value, 10); if (lb) lb.textContent = CFG[key] + suf; if (onChange) onChange(); };
   }
@@ -1528,23 +1853,17 @@
       const pt = e.touches ? e.touches[0] : e;
       const rect = el.getBoundingClientRect();
       dragging = true;
-      startX = pt.clientX;
-      startY = pt.clientY;
-      origLeft = rect.left;
-      origTop = rect.top;
-      el.style.left = origLeft + 'px';
-      el.style.top = origTop + 'px';
-      el.style.right = 'auto';
-      el.style.bottom = 'auto';
-      el.style.transform = 'none';
+      startX = pt.clientX; startY = pt.clientY;
+      origLeft = rect.left; origTop = rect.top;
+      el.style.left = origLeft + 'px'; el.style.top = origTop + 'px';
+      el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.transform = 'none';
     };
     const onMove = (e) => {
       if (!dragging) return;
       const pt = e.touches ? e.touches[0] : e;
       const nx = Math.max(6, Math.min(window.innerWidth - el.offsetWidth - 6, origLeft + (pt.clientX - startX)));
       const ny = Math.max(6, Math.min(window.innerHeight - el.offsetHeight - 6, origTop + (pt.clientY - startY)));
-      el.style.left = nx + 'px';
-      el.style.top = ny + 'px';
+      el.style.left = nx + 'px'; el.style.top = ny + 'px';
     };
     const onUp = () => { dragging = false; };
     handle.addEventListener('mousedown', onDown);
@@ -1563,56 +1882,19 @@
       S.id = 'cm-style';
       S.textContent = `
         :root{--cm-bg:#141519;--cm-surf:#1b1c22;--cm-surf2:#24262e;--cm-border:rgba(255,255,255,.08);--cm-border2:rgba(255,255,255,.15);--cm-acc:#3b82f6;--cm-acc-dim:rgba(59,130,246,.16);--cm-tx:#f1f5f9;--cm-tx2:#94a3b8;--cm-tx3:#64748b;--cm-r:10px;--cm-rs:7px}
-        #cm-pill{
-          position:fixed;top:14px;left:50%;transform:translateX(-50%);
-          z-index:2147483647;
-          display:inline-flex;align-items:center;gap:12px;
-          height:44px;padding:0 14px 0 10px;
-          background:rgba(24,25,30,.92);
-          backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-          border:1px solid rgba(255,255,255,.12);
-          border-radius:999px;
-          box-shadow:0 10px 28px rgba(0,0,0,.55);
-          font:600 14px/1 system-ui,-apple-system,sans-serif;
-          color:var(--cm-tx);
-          user-select:none;
-          max-width:94vw;
-        }
+        #cm-pill{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:inline-flex;align-items:center;gap:12px;height:44px;padding:0 14px 0 10px;background:#18191e;border:1px solid rgba(255,255,255,.12);border-radius:999px;box-shadow:0 8px 20px rgba(0,0,0,.45);font:600 14px/1 system-ui,-apple-system,sans-serif;color:var(--cm-tx);user-select:none;max-width:94vw}
         #cm-pill.mini{padding:0 10px;gap:8px;height:36px}
         #cm-pill.mini .cm-pill-collapse{display:none}
-        .cm-pill-grip{
-          display:flex;align-items:center;justify-content:center;
-          width:16px;height:24px;color:#cbd5e1;cursor:grab;flex-shrink:0;
-        }
+        .cm-pill-grip{display:flex;align-items:center;justify-content:center;width:16px;height:24px;color:#cbd5e1;cursor:grab;flex-shrink:0}
         .cm-pill-grip svg{width:14px;height:14px}
-        #cm-pill-text{
-          font-size:14px;font-weight:700;letter-spacing:-.01em;
-          color:#f8fafc;white-space:nowrap;
-        }
+        #cm-pill-text{font-size:14px;font-weight:700;letter-spacing:-.01em;color:#f8fafc;white-space:nowrap}
         .cm-pill-collapse{display:inline-flex;align-items:center;gap:10px}
-        .cm-pill-btn{
-          display:inline-flex;align-items:center;justify-content:center;
-          width:28px;height:28px;border-radius:999px;
-          background:transparent;border:none;color:#e2e8f0;
-          cursor:pointer;padding:0;transition:background .15s,transform .1s;
-        }
+        .cm-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:transparent;border:none;color:#e2e8f0;cursor:pointer;padding:0}
         .cm-pill-btn:hover{background:rgba(255,255,255,.1)}
-        .cm-pill-btn:active{transform:scale(.94)}
         .cm-pill-btn svg{width:16px;height:16px}
-        #cm-pill-dot{
-          width:10px;height:10px;border-radius:50%;
-          background:#cbd5e1;box-shadow:0 0 0 2px rgba(203,213,225,.22);
-          flex-shrink:0;
-        }
-        #cm-pill-dot.on{background:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.3)}
-        #cm-panel{
-          position:fixed;top:66px;left:50%;transform:translateX(-50%) translateY(-6px);
-          z-index:2147483646;width:304px;
-          background:var(--cm-bg);border:1px solid var(--cm-border2);border-radius:12px;
-          box-shadow:0 24px 60px rgba(0,0,0,.78);
-          font:12px/1.5 system-ui,-apple-system,sans-serif;color:var(--cm-tx);
-          opacity:0;pointer-events:none;transition:opacity .16s ease,transform .16s ease;overflow:hidden;
-        }
+        #cm-pill-dot{width:10px;height:10px;border-radius:50%;background:#cbd5e1;flex-shrink:0}
+        #cm-pill-dot.on{background:#3b82f6}
+        #cm-panel{position:fixed;top:66px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483646;width:304px;background:var(--cm-bg);border:1px solid var(--cm-border2);border-radius:12px;box-shadow:0 16px 36px rgba(0,0,0,.6);font:12px/1.5 system-ui,-apple-system,sans-serif;color:var(--cm-tx);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;overflow:hidden}
         #cm-panel.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
         .cm-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--cm-border);background:var(--cm-surf)}
         .cm-brand{display:flex;align-items:center;gap:6px}
@@ -1650,8 +1932,8 @@
         .cm-rs{font-size:10px;color:var(--cm-tx3);display:block}
         .sw{position:relative;width:34px;height:18px;display:inline-block;flex-shrink:0}
         .sw input{opacity:0;width:0;height:0;position:absolute}
-        .sl{position:absolute;cursor:pointer;inset:0;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:999px;transition:.18s}
-        .sl:before{content:'';position:absolute;height:12px;width:12px;left:2px;top:2px;background:var(--cm-tx3);border-radius:50%;transition:.18s}
+        .sl{position:absolute;cursor:pointer;inset:0;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:999px;transition:.16s}
+        .sl:before{content:'';position:absolute;height:12px;width:12px;left:2px;top:2px;background:var(--cm-tx3);border-radius:50%;transition:.16s}
         .sw input:checked+.sl{background:rgba(59,130,246,.32);border-color:rgba(59,130,246,.6)}
         .sw input:checked+.sl:before{transform:translateX(16px);background:#93c5fd}
         .cm-elo-wrap{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:var(--cm-r);padding:10px 11px;margin-bottom:8px}
@@ -1769,7 +2051,7 @@
             </div>
             <div class="cm-pane" data-p="info">
               <div class="cm-sec">Dual Engine</div>
-              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Engine 1 (<code>stockfish.asm.1abfa10c.js</code>) menghitung best move &amp; Mate Rush; Engine 2 (<code>stockfish.asm.js</code>) menganalisis langkah musuh &amp; blunder secara paralel.</div>
+              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Engine 1 menghitung bestmove &amp; Mate Rush persisten; Engine 2 menganalisis langkah musuh secara paralel dengan overlay low-GPU.</div>
               <div class="cm-sec">Legend</div>
               <div class="cm-box">Bracket biru + % = best move<br>Merah = Mate Rush aktif<br>Abu = rencana lawan</div>
             </div>
@@ -1814,34 +2096,83 @@
       document.getElementById('cm-eng').onchange = e => (e.target.checked ? startLoop() : stopLoop());
 
       const setEloValue = (val, commitInput = true) => {
-        CFG.elo = clampElo(val); syncEloUI(commitInput); applyEloToEngine();
+        CFG.elo = clampElo(val);
+        syncEloUI(commitInput);
+        applyEloToEngine();
         if (running) { lastBoardHash = ''; bResult = null; tick(); }
       };
+
       const eloSlider = document.getElementById('cm-elo-r'), eloInput = document.getElementById('cm-elo-in');
       if (eloSlider) eloSlider.oninput = e => setEloValue(e.target.value, true);
       if (eloInput) {
-        eloInput.oninput = e => { const r = parseInt(e.target.value, 10); if (!isNaN(r)) { CFG.elo = clampElo(r); syncEloUI(false); } };
+        eloInput.oninput = e => {
+          const r = parseInt(e.target.value, 10);
+          if (!isNaN(r)) { CFG.elo = clampElo(r); syncEloUI(false); }
+        };
         eloInput.onchange = e => setEloValue(e.target.value, true);
         eloInput.onblur = e => setEloValue(e.target.value, true);
       }
+
       document.querySelectorAll('.cm-ep').forEach(btn => { btn.onclick = () => setEloValue(btn.dataset.elo, true); });
 
       const mlEl = document.getElementById('cm-ml'), mlvEl = document.getElementById('cm-mlv');
-      if (mlEl) { mlEl.value = String(CFG.missLevel); mlEl.oninput = e => { CFG.missLevel = parseInt(e.target.value, 10); if (mlvEl) mlvEl.textContent = 'M' + CFG.missLevel; }; }
+      if (mlEl) {
+        mlEl.value = String(CFG.missLevel);
+        mlEl.oninput = e => { CFG.missLevel = parseInt(e.target.value, 10); if (mlvEl) mlvEl.textContent = 'M' + CFG.missLevel; };
+      }
 
-      sw('cm-ab', 'antiBlunder', () => { if (CFG.profile === 'full') { CFG.antiBlunder = true; const el = document.getElementById('cm-ab'); if (el) el.checked = true; } if (running) { lastBoardHash = ''; bResult = null; tick(); } });
-      sw('cm-en', 'showEnemy', v => { if (!v) { clearTimeout(enemyWatchdog); clearArrows('enemy'); lastEnemyMoves = []; lastEnemyBoardKey = ''; enemyAnalyzedForBoard = ''; } else if (running) { lastEnemyBoardKey = ''; enemyAnalyzedForBoard = ''; const cf = getFen(); if (cf) askEnemy(cf); } });
-      sw('cm-am', 'autoMove', v => { if (!v) { clearTimeout(moveTmr); clearTimeout(retryTmr); autoMovePending = false; } else if (running && isMyTurn(getFen())) { autoMovePending = false; lastMovedBoard = ''; if (bResult && isMyTurn(bResult.fen)) scheduleAutoMove(bResult.mv, getFen(), ''); else { lastBoardHash = ''; tick(); } } });
+      sw('cm-ab', 'antiBlunder', () => {
+        if (CFG.profile === 'full') {
+          CFG.antiBlunder = true;
+          const el = document.getElementById('cm-ab');
+          if (el) el.checked = true;
+        }
+        if (running) { lastBoardHash = ''; bResult = null; tick(); }
+      });
+
+      sw('cm-en', 'showEnemy', v => {
+        if (!v) {
+          clearTimeout(enemyWatchdog);
+          clearArrows('enemy');
+          lastEnemyBoardKey = '';
+          enemyAnalyzedForBoard = '';
+        } else if (running) {
+          lastEnemyBoardKey = '';
+          enemyAnalyzedForBoard = '';
+          const cf = getFen();
+          if (cf) askEnemy(cf);
+        }
+      });
+
+      sw('cm-am', 'autoMove', v => {
+        if (!v) {
+          clearTimeout(moveTmr);
+          clearTimeout(retryTmr);
+          autoMovePending = false;
+        } else if (running && isMyTurn(getFen())) {
+          autoMovePending = false;
+          lastMovedBoard = '';
+          if (bResult && isMyTurn(bResult.fen)) scheduleAutoMove(bResult.mv, getFen(), '');
+          else { lastBoardHash = ''; tick(); }
+        }
+      });
 
       sl('cm-d', 'cm-dv', '', 'depth');
       sl('cm-mt', 'cm-mtv', 'ms', 'movetime');
       sl('cm-pvr', 'cm-pv', '', 'multiPV');
-      ['cm-mn', 'cm-mx'].forEach(id => { const el = document.getElementById(id); if (!el) return; const key = id === 'cm-mn' ? 'delayMin' : 'delayMax'; el.oninput = e => { CFG[key] = parseInt(e.target.value, 10); syncDelays(); }; });
-      document.querySelectorAll('.cm-pb').forEach(b => { b.onclick = () => applyPace(b.dataset.p); });
 
+      ['cm-mn', 'cm-mx'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const key = id === 'cm-mn' ? 'delayMin' : 'delayMax';
+        el.oninput = e => { CFG[key] = parseInt(e.target.value, 10); syncDelays(); };
+      });
+
+      document.querySelectorAll('.cm-pb').forEach(b => { b.onclick = () => applyPace(b.dataset.p); });
       document.querySelectorAll('input[type=range]').forEach(r => {
         const upd = () => r.style.setProperty('--pct', (((r.value - r.min) / (r.max - r.min)) * 100) + '%');
-        r.addEventListener('input', upd); upd();
+        r.addEventListener('input', upd);
+        upd();
       });
 
       syncProfileUI();
@@ -1849,6 +2180,13 @@
   }
 
   function log(m) { try { console.log('[CM]', m); } catch (e) {} }
-  function init() { buildUI(); initEngines().catch(() => {}); log('Ready v4 — Dynamic % + Dual Engine'); }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+
+  function init() {
+    buildUI();
+    initEngines().catch(() => {});
+    log('Ready v5 — Mate Rush Fixed + Low-GPU Overlay');
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();
