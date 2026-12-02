@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VaultScript — Deploy & Monitor</title>
+  <style>
+    :root {
+      --bg-main: #09090b;
+      --bg-elev: #111114;
+      --bg-card: #16161a;
+      --bg-input: #0e0e11;
+      --border: #27272a;
+      --border-subtle: #1e1e22;
+      --text-primary: #fafafa;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #ffffff;
+      --accent-ink: #09090b;
+      --danger: #e4e4e7;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 7px;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background: var(--bg-main);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background-image:
+        radial-gradient(circle at 50% -10%, rgba(255, 255, 255, 0.05), transparent 55%),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.015), transparent 180px);
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 24px 18px 64px;
+    }
+
+    /* Topbar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 20px;
+      margin-bottom: 26px;
+      border-bottom: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--text-primary);
+      color: var(--accent-ink);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: -0.04em;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Navigation Tabs */
+    .nav-tabs {
+      display: inline-flex;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .nav-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .nav-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .nav-btn.active {
+      background: var(--bg-card);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+    }
+
+    /* Panels & Cards */
+    .panel {
+      display: none;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .panel.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      margin-bottom: 18px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 620;
+      letter-spacing: -0.015em;
+    }
+
+    .card-desc {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    /* Form Controls */
+    .field {
+      margin-bottom: 16px;
+    }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 640px) {
+      .field-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text-secondary);
+      margin-bottom: 7px;
+      letter-spacing: 0.01em;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    textarea {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      color: var(--text-primary);
+      font-size: 13px;
+      padding: 11px 13px;
+      outline: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    textarea:focus {
+      border-color: #52525b;
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.04);
+    }
+
+    textarea {
+      min-height: 210px;
+      resize: vertical;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+
+    /* Switch Row */
+    .switch-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin-bottom: 16px;
+    }
+
+    .switch-label-title {
+      font-size: 13px;
+      font-weight: 550;
+      color: var(--text-primary);
+    }
+
+    .switch-label-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .toggle {
+      position: relative;
+      width: 46px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #27272a;
+      border: 1px solid #3f3f46;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: 0.2s ease;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: 3px;
+      top: 3px;
+      background: #a1a1aa;
+      border-radius: 50%;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease;
+    }
+
+    .toggle input:checked + .slider {
+      background: #e4e4e7;
+      border-color: #ffffff;
+    }
+
+    .toggle input:checked + .slider::before {
+      transform: translateX(20px);
+      background: #09090b;
+    }
+
+    /* Buttons */
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text-primary);
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.08s ease;
+    }
+
+    .btn:hover {
+      background: #1f1f24;
+      border-color: #3f3f46;
+    }
+
+    .btn:active {
+      transform: scale(0.99);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .btn-primary:hover {
+      background: #e4e4e7;
+      border-color: #e4e4e7;
+    }
+
+    .btn-sm {
+      padding: 6px 11px;
+      font-size: 12px;
+      border-radius: var(--radius-sm);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-secondary);
+      border-color: transparent;
+    }
+
+    .btn-ghost:hover {
+      background: var(--bg-elev);
+      color: var(--text-primary);
+      border-color: var(--border);
+    }
+
+    /* Result Box */
+    .result-box {
+      display: none;
+      background: var(--bg-elev);
+      border: 1px solid #3f3f46;
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      margin-top: 18px;
+    }
+
+    .result-box.show {
+      display: block;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .code-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+      margin-top: 6px;
+      margin-bottom: 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #e4e4e7;
+      overflow-x: auto;
+    }
+
+    /* Stats Grid */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 640px) {
+      .stats-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stat-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+    }
+
+    .stat-label {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .stat-val {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    /* Deploy Records */
+    .record-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .record-item {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+    }
+
+    .record-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #27272a;
+      color: #e4e4e7;
+      border: 1px solid #3f3f46;
+    }
+
+    .badge.locked {
+      background: #fafafa;
+      color: #09090b;
+      border-color: #ffffff;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 8px 14px;
+      font-size: 12px;
+      margin-bottom: 12px;
+    }
+
+    .meta-item span {
+      color: var(--text-muted);
+      display: block;
+      font-size: 11px;
+    }
+
+    .meta-item strong,
+    .meta-item code {
+      color: var(--text-primary);
+      font-weight: 550;
+      word-break: break-all;
+    }
+
+    .meta-item code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+
+    .script-preview {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #d4d4d8;
+      max-height: 150px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin-bottom: 12px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--text-muted);
+      font-size: 13px;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .notice {
+      font-size: 12px;
+      color: var(--text-secondary);
+      background: var(--bg-elev);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      margin-top: 10px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: var(--text-primary);
+      color: var(--accent-ink);
+      font-size: 12.5px;
+      font-weight: 650;
+      padding: 9px 16px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 9999;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">VS</div>
+        <div>
+          <div class="brand-title">VaultScript</div>
+          <div class="brand-sub">Script Deployer &amp; Admin Monitor</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Navigasi Utama">
+        <button id="tabDeploy" class="nav-btn active" type="button" onclick="switchTab('deploy')">Deploy Kode</button>
+        <button id="tabAdmin" class="nav-btn" type="button" onclick="switchTab('admin')">Admin Panel</button>
+      </nav>
+    </header>
+
+    <!-- HALAMAN DEPLOY KODE -->
+    <section id="panelDeploy" class="panel active">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Deploy Script Baru</div>
+            <div class="card-desc">Tempel kode JavaScript kamu, pilih apakah memakai password/key atau terbuka, lalu buat link aksesnya.</div>
+          </div>
+          <button class="btn btn-sm" type="button" onclick="fillSampleScript()">Isi Contoh Script</button>
+        </div>
+
+        <form id="deployForm" onsubmit="handleDeploy(event)">
+          <div class="field-row">
+            <div class="field">
+              <label for="slugInput">Slug / Nama Endpoint (Opsional)</label>
+              <input id="slugInput" type="text" placeholder="contoh: raw62727 (kosongkan untuk acak)" />
+            </div>
+            <div class="field">
+              <label for="labelInput">Label / Catatan Singkat</label>
+              <input id="labelInput" type="text" placeholder="contoh: chess-engine-v1" />
+            </div>
+          </div>
+
+          <div class="switch-box">
+            <div>
+              <div class="switch-label-title">Proteksi Password / Key</div>
+              <div class="switch-label-sub">Aktifkan jika akses kode harus menyertakan key yang cocok.</div>
+            </div>
+            <label class="toggle">
+              <input id="usePassToggle" type="checkbox" checked onchange="togglePassField()" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div id="passFieldGroup" class="field">
+            <label for="passInput">Password / Key Akses</label>
+            <div class="actions">
+              <input id="passInput" type="text" style="flex:1;min-width:180px" placeholder="contoh: apalah" />
+              <button class="btn btn-sm" type="button" onclick="randomPass()">Acak Key</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="codeInput">Kode JavaScript</label>
+            <textarea id="codeInput" required placeholder="(function(){ console.log('halo'); })();"></textarea>
+          </div>
+
+          <div class="actions">
+            <button class="btn btn-primary" type="submit">Generate &amp; Deploy</button>
+            <button class="btn" type="button" onclick="clearDeployForm()">Bersihkan</button>
+          </div>
+        </form>
+
+        <div id="deployResult" class="result-box">
+          <div class="card-title" style="margin-bottom:10px">Deploy Berhasil Dibuat</div>
+
+          <label style="margin-bottom:0">URL Lengkap</label>
+          <div class="code-line">
+            <span id="outFullUrl"></span>
+            <button class="btn btn-sm" type="button" onclick="copyText(document.getElementById('outFullUrl').textContent)">Salin</button>
+          </div>
+
+          <label style="margin-bottom:0">Bookmark Loader Pendek (Chrome HP)</label>
+          <div class="code-line">
+            <span id="outBookmark"></span>
+            <button class="btn btn-sm" type="button" onclick="copyText(document.getElementById('outBookmark').textContent)">Salin</button>
+          </div>
+
+          <div class="notice">
+            Status Password: <strong id="outPassStatus"></strong> &bull; IP Tercatat: <strong id="outIpStatus"></strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HALAMAN LOGIN & ADMIN PANEL -->
+    <section id="panelAdmin" class="panel">
+      <div id="adminLoginCard" class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Login Admin</div>
+            <div class="card-desc">Masukkan admin key untuk memantau daftar deploy, password/key, isi kode, URL lengkap, dan IP pendeploy.</div>
+          </div>
+        </div>
+
+        <form onsubmit="handleAdminLogin(event)">
+          <div class="field">
+            <label for="adminKeyInput">Admin Key</label>
+            <input id="adminKeyInput" type="password" required placeholder="Masukkan admin key..." />
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit">Masuk ke Panel Admin</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="adminDashboard" style="display:none">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Total Deploy</div>
+            <div id="statTotal" class="stat-val">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Dengan Password</div>
+            <div id="statProtected" class="stat-val">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">IP Pendeploy Terdeteksi</div>
+            <div id="statIp" class="stat-val" style="font-size:14px;padding-top:3px">-</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Riwayat Deploy &amp; Pemantauan</div>
+              <div class="card-desc">Menampilkan password/key, isi kode lengkap, URL lengkap, IP pendeploy, dan info perangkat.</div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-sm" type="button" onclick="renderAdminRecords()">Refresh</button>
+              <button class="btn btn-sm" type="button" onclick="clearAllRecords()">Hapus Semua</button>
+              <button class="btn btn-sm btn-ghost" type="button" onclick="logoutAdmin()">Logout</button>
+            </div>
+          </div>
+
+          <div id="recordsContainer" class="record-list"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // Ganti ADMIN_KEY sesuai kebutuhan kamu
+    const ADMIN_KEY = "lubaujembut";
+    const STORAGE_KEY = "vaultscript_deploys_v1";
+    const AUTH_KEY = "vaultscript_admin_authed";
+
+    let cachedClientIp = "Mendeteksi...";
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
+    }
+
+    function copyText(text) {
+      if (!text) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast("Tersalin ke clipboard")).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      showToast("Tersalin ke clipboard");
+    }
+
+    async function detectClientIp() {
+      try {
+        const res = await fetch("https://api.ipify.org?format=json", { cache: "no-store" });
+        const data = await res.json();
+        if (data && data.ip) {
+          cachedClientIp = data.ip;
+          const el = document.getElementById("statIp");
+          if (el) el.textContent = cachedClientIp;
+        }
+      } catch (_) {
+        cachedClientIp = "Tidak tersedia";
+        const el = document.getElementById("statIp");
+        if (el) el.textContent = cachedClientIp;
+      }
+    }
+
+    function switchTab(tab) {
+      const isDeploy = tab === "deploy";
+      document.getElementById("tabDeploy").classList.toggle("active", isDeploy);
+      document.getElementById("tabAdmin").classList.toggle("active", !isDeploy);
+      document.getElementById("panelDeploy").classList.toggle("active", isDeploy);
+      document.getElementById("panelAdmin").classList.toggle("active", !isDeploy);
+
+      if (!isDeploy) {
+        syncAdminView();
+      }
+    }
+
+    function togglePassField() {
+      const enabled = document.getElementById("usePassToggle").checked;
+      document.getElementById("passFieldGroup").style.display = enabled ? "block" : "none";
+    }
+
+    function randomPass() {
+      const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+      let out = "";
+      for (let i = 0; i < 10; i++) {
+        out += chars[Math.floor(Math.random() * chars.length)];
+      }
+      document.getElementById("passInput").value = out;
+    }
+
+    function randomSlug() {
+      return "raw" + Math.floor(10000 + Math.random() * 90000);
+    }
+
+    function getRecords() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveRecords(list) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+
+    function buildFullUrl(slug, password) {
+      const origin = window.location.origin;
+      const cleanSlug = encodeURIComponent(slug);
+      if (password) {
+        return `${origin}/key=${encodeURIComponent(password)}/${cleanSlug}`;
+      }
+      return `${origin}/raw/${cleanSlug}`;
+    }
+
+    function handleDeploy(e) {
+      e.preventDefault();
+      const rawSlug = document.getElementById("slugInput").value.trim().replace(/[^a-zA-Z0-9_-]/g, "");
+      const slug = rawSlug || randomSlug();
+      const label = document.getElementById("labelInput").value.trim() || "tanpa-label";
+      const usePass = document.getElementById("usePassToggle").checked;
+      const password = usePass ? (document.getElementById("passInput").value.trim() || "apalah") : "";
+      const code = document.getElementById("codeInput").value;
+
+      if (!code.trim()) {
+        showToast("Kode tidak boleh kosong");
+        return;
+      }
+
+      const fullUrl = buildFullUrl(slug, password);
+      const bookmarkCode = `javascript:fetch('${fullUrl}?v='+Date.now()).then(r=>r.text()).then(eval)`;
+
+      const entry = {
+        id: "dep_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        slug,
+        label,
+        hasPassword: Boolean(password),
+        password: password || "-",
+        code,
+        fullUrl,
+        bookmarkCode,
+        ip: cachedClientIp,
+        userAgent: navigator.userAgent,
+        createdAt: new Date().toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })
+      };
+
+      const records = getRecords();
+      records.unshift(entry);
+      saveRecords(records);
+
+      document.getElementById("outFullUrl").textContent = fullUrl;
+      document.getElementById("outBookmark").textContent = bookmarkCode;
+      document.getElementById("outPassStatus").textContent = password ? `Aktif (Key: ${password})` : "Tidak pakai password";
+      document.getElementById("outIpStatus").textContent = entry.ip;
+      document.getElementById("deployResult").classList.add("show");
+
+      showToast("Kode berhasil di-deploy");
+      if (sessionStorage.getItem(AUTH_KEY) === "1") {
+        renderAdminRecords();
+      }
+    }
+
+    function clearDeployForm() {
+      document.getElementById("deployForm").reset();
+      document.getElementById("usePassToggle").checked = true;
+      togglePassField();
+      document.getElementById("deployResult").classList.remove("show");
+    }
+
+    function fillSampleScript() {
+      document.getElementById("slugInput").value = "raw62727";
+      document.getElementById("labelInput").value = "chess-toggle-demo";
+      document.getElementById("usePassToggle").checked = true;
+      togglePassField();
+      document.getElementById("passInput").value = "apalah";
+      document.getElementById("codeInput").value = `(function(){
+  if (window.__vsDemo) return;
+  window.__vsDemo = 1;
+  console.log("Script aktif dari VaultScript");
+})();`;
+      showToast("Contoh script dimasukkan");
+    }
+
+    function handleAdminLogin(e) {
+      e.preventDefault();
+      const val = document.getElementById("adminKeyInput").value;
+      if (val === ADMIN_KEY) {
+        sessionStorage.setItem(AUTH_KEY, "1");
+        document.getElementById("adminKeyInput").value = "";
+        syncAdminView();
+        showToast("Login admin berhasil");
+      } else {
+        showToast("Admin key salah");
+      }
+    }
+
+    function logoutAdmin() {
+      sessionStorage.removeItem(AUTH_KEY);
+      syncAdminView();
+      showToast("Keluar dari panel admin");
+    }
+
+    function syncAdminView() {
+      const authed = sessionStorage.getItem(AUTH_KEY) === "1";
+      document.getElementById("adminLoginCard").style.display = authed ? "none" : "block";
+      document.getElementById("adminDashboard").style.display = authed ? "block" : "none";
+      if (authed) {
+        renderAdminRecords();
+      }
+    }
+
+    function deleteRecord(id) {
+      const next = getRecords().filter((item) => item.id !== id);
+      saveRecords(next);
+      renderAdminRecords();
+      showToast("Data deploy dihapus");
+    }
+
+    function clearAllRecords() {
+      if (!confirm("Hapus semua riwayat deploy?")) return;
+      saveRecords([]);
+      renderAdminRecords();
+      showToast("Semua riwayat dihapus");
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderAdminRecords() {
+      const records = getRecords();
+      const protectedCount = records.filter((r) => r.hasPassword).length;
+
+      document.getElementById("statTotal").textContent = records.length;
+      document.getElementById("statProtected").textContent = protectedCount;
+      document.getElementById("statIp").textContent = cachedClientIp;
+
+      const container = document.getElementById("recordsContainer");
+      if (!records.length) {
+        container.innerHTML = `<div class="empty-state">Belum ada kode yang di-deploy.</div>`;
+        return;
+      }
+
+      container.innerHTML = records.map((r) => `
+        <article class="record-item">
+          <div class="record-top">
+            <div class="actions" style="gap:8px">
+              <strong>${escapeHtml(r.label)}</strong>
+              <span class="badge ${r.hasPassword ? "locked" : ""}">
+                ${r.hasPassword ? "Berpassword" : "Tanpa Password"}
+              </span>
+            </div>
+            <div class="actions" style="gap:6px">
+              <button class="btn btn-sm" type="button" onclick="copyText(${JSON.stringify(r.fullUrl)})">Salin URL</button>
+              <button class="btn btn-sm" type="button" onclick="copyText(${JSON.stringify(r.code)})">Salin Kode</button>
+              <button class="btn btn-sm btn-ghost" type="button" onclick="deleteRecord('${r.id}')">Hapus</button>
+            </div>
+          </div>
+
+          <div class="meta-grid">
+            <div class="meta-item">
+              <span>Password / Key</span>
+              <code>${escapeHtml(r.password)}</code>
+            </div>
+            <div class="meta-item">
+              <span>IP Pendeploy</span>
+              <code>${escapeHtml(r.ip)}</code>
+            </div>
+            <div class="meta-item">
+              <span>Waktu Deploy</span>
+              <strong>${escapeHtml(r.createdAt)}</strong>
+            </div>
+            <div class="meta-item">
+              <span>URL Lengkap</span>
+              <code>${escapeHtml(r.fullUrl)}</code>
+            </div>
+          </div>
+
+          <div class="meta-item" style="margin-bottom:10px">
+            <span>Perangkat / User-Agent</span>
+            <code>${escapeHtml(r.userAgent)}</code>
+          </div>
+
+          <div class="script-preview">${escapeHtml(r.code)}</div>
+        </article>
+      `).join("");
+    }
+
+    detectClientIp();
+  </script>
+</body>
+</html>
