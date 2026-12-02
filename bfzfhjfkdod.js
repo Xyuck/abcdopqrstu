@@ -23,8 +23,109 @@
     full:      { label: 'Full Mode',      tag: 'MAX 3600' },
   };
 
+  // 6 Node Presets (exceeding standard profile limits when selected; null = untouched standard mode)
+  const NODE_PRESETS = {
+    noob: {
+      label: 'Noob',
+      tag: 'LOW ELO',
+      desc: 'Santai & banyak celah, Elo rendah (350) + delay lebar',
+      elo: 350,
+      depth: 2,
+      movetime: 140,
+      multiPV: 5,
+      antiBlunder: false,
+      delayMin: 1800,
+      delayMax: 4200,
+      cooldown: 1000,
+      hop: 160,
+      jitter: 80,
+      jScale: 0.09,
+    },
+    human: {
+      label: 'Human',
+      tag: 'FLOW',
+      desc: 'Ritme natural terukur, Elo 1950 + anti blunder aktif',
+      elo: 1950,
+      depth: 11,
+      movetime: 520,
+      multiPV: 4,
+      antiBlunder: true,
+      delayMin: 1100,
+      delayMax: 2400,
+      cooldown: 700,
+      hop: 110,
+      jitter: 45,
+      jScale: 0.06,
+    },
+    atlet: {
+      label: 'Atlet',
+      tag: 'PRO PACE',
+      desc: 'Presisi tinggi & respons cepat, Elo 2950 + depth 15',
+      elo: 2950,
+      depth: 15,
+      movetime: 480,
+      multiPV: 3,
+      antiBlunder: true,
+      delayMin: 520,
+      delayMax: 1050,
+      cooldown: 320,
+      hop: 75,
+      jitter: 22,
+      jScale: 0.04,
+    },
+    godmode: {
+      label: 'God Mode',
+      tag: '3600+ MAX',
+      desc: 'Melebihi batas mode standar: Elo 3600, depth 18, delay super singkat',
+      elo: 3600,
+      depth: 18,
+      movetime: 650,
+      multiPV: 1,
+      antiBlunder: true,
+      delayMin: 140,
+      delayMax: 300,
+      cooldown: 80,
+      hop: 42,
+      jitter: 10,
+      jScale: 0.015,
+    },
+    hacker: {
+      label: 'Hacker',
+      tag: 'INSTANT',
+      desc: 'Eksekusi agresif & taktis tajam, Elo 3600, depth 17, delay kilat',
+      elo: 3600,
+      depth: 17,
+      movetime: 360,
+      multiPV: 2,
+      antiBlunder: true,
+      delayMin: 90,
+      delayMax: 210,
+      cooldown: 50,
+      hop: 35,
+      jitter: 8,
+      jScale: 0.01,
+    },
+    fastgambit: {
+      label: 'Fast Gambit',
+      tag: 'BLITZ',
+      desc: 'Tekanan cepat sejak awal, Elo 3300, depth 14, movetime singkat',
+      elo: 3300,
+      depth: 14,
+      movetime: 240,
+      multiPV: 2,
+      antiBlunder: true,
+      delayMin: 110,
+      delayMax: 240,
+      cooldown: 60,
+      hop: 38,
+      jitter: 10,
+      jScale: 0.015,
+    },
+  };
+
   const CFG = {
     profile: 'human',
+    nodePreset: null,
     elo: 1800,
     depth: 10,
     movetime: 550,
@@ -39,6 +140,10 @@
     mateRush: false,
   };
 
+  function getActiveNodePreset() {
+    return CFG.nodePreset && NODE_PRESETS[CFG.nodePreset] ? NODE_PRESETS[CFG.nodePreset] : null;
+  }
+
   // ── STATE ────────────────────────────────────────────────────────────────────
   let mateRushActive = false, mateRushSearching = false, mateRushTargetFen = '';
   let prevBestScoreForUs = null;
@@ -48,7 +153,6 @@
   let atkCacheKey = '', atkCacheW = null, atkCacheB = null;
   let domSnapKey = '', domPieceMap = null;
 
-  // Dual Engines
   const ENGINE_URLS = [
     '/bundles/app/js/vendor/jschessengine/stockfish.asm.1abfa10c.js',
     '/bundles/app/js/vendor/jschessengine/stockfish.asm.js',
@@ -58,11 +162,8 @@
   let bTok = 0, bFen = '', bLines = {}, bResult = null;
   let secBusy = false, secStartedAt = 0;
   let eTok = 0, eFen = '', eLines = {}, lastEnemyMoves = [], lastEnemyBoardKey = '', enemyAnalyzedForBoard = '';
-
-  // Persistent visual state (low GPU overhead)
   let lastOverlaySig = '';
 
-  // ── DYNAMIC WIN PERCENTAGE ───────────────────────────────────────────────────
   function clampPct(v) {
     return Math.max(0.1, Math.min(99.9, Number(v))).toFixed(1);
   }
@@ -89,7 +190,6 @@
     return evalToWinPct(sc, isMate, mateIn);
   }
 
-  // ── TOAST ────────────────────────────────────────────────────────────────────
   function showToast(msg, type = 'info', duration = 2400) {
     let container = document.getElementById('cm-toast-container');
     if (!container) {
@@ -147,7 +247,6 @@
     return (score >= 0 ? '+' : '') + score.toFixed(2);
   }
 
-  // ── FAST SINGLE-PASS DOM HELPERS ─────────────────────────────────────────────
   function getBoard() {
     return document.querySelector('wc-chess-board') || document.querySelector('chess-board') || null;
   }
@@ -175,7 +274,7 @@
         else if (!sq && /^square-[1-8][1-8]$/.test(c)) sq = c;
       }
       if (pc && sq) {
-        const key = sq.slice(7); // "fr" e.g. "54"
+        const key = sq.slice(7);
         map.set(key, { el, color: pc[0], type: pc[1] });
         sig += key + pc + ';';
       }
@@ -211,13 +310,14 @@
     return kings.length < 2;
   }
 
-  // ── ELO / SKILL LEVEL ────────────────────────────────────────────────────────
   function clampElo(val) {
     const n = parseInt(val, 10);
     return isNaN(n) ? CFG.elo : Math.max(ELO_MIN, Math.min(ELO_MAX, n));
   }
 
   function getActiveElo() {
+    const np = getActiveNodePreset();
+    if (np) return mateRushActive ? ELO_MAX : clampElo(np.elo);
     return (CFG.profile === 'full' || mateRushActive) ? ELO_MAX : clampElo(CFG.elo);
   }
 
@@ -243,7 +343,6 @@
     } catch (e) {}
   }
 
-  // ── DUAL ENGINE LOADER ───────────────────────────────────────────────────────
   async function createWorkerFromUrl(url) {
     const resolved = new URL(url, location.href).href;
     const res = await fetch(resolved, { credentials: 'same-origin' });
@@ -300,12 +399,21 @@
   }
 
   function clampDelay() {
+    if (getActiveNodePreset()) return;
     CFG.delayMin = Math.max(SAFE_MIN, Math.min(SAFE_MAX, CFG.delayMin));
     CFG.delayMax = Math.max(CFG.delayMin + 300, Math.min(SAFE_MAX, CFG.delayMax));
   }
 
   function safeDelay() {
-    if (mateRushActive) return 260 + Math.random() * 140;
+    if (mateRushActive) return 240 + Math.random() * 120;
+    const np = getActiveNodePreset();
+    if (np) {
+      const lo = np.delayMin;
+      const hi = Math.max(lo + 20, np.delayMax);
+      const raw = lo + Math.random() * (hi - lo);
+      const cool = Math.max(0, (np.cooldown || 0) - (Date.now() - lastExec));
+      return Math.round(raw + cool);
+    }
     if (CFG.profile === 'full') {
       const raw = FULL_MIN_DELAY + Math.random() * (FULL_MAX_DELAY - FULL_MIN_DELAY);
       const cool = Math.max(0, FULL_COOLDOWN - (Date.now() - lastExec));
@@ -320,6 +428,14 @@
 
   function getEffectiveEngineParams() {
     if (mateRushActive) return { depth: 16, movetime: 750, multiPV: 1 };
+    const np = getActiveNodePreset();
+    if (np) {
+      return {
+        depth: Math.max(1, Math.min(20, np.depth)),
+        movetime: Math.max(80, Math.min(2000, np.movetime)),
+        multiPV: Math.max(1, Math.min(5, np.multiPV)),
+      };
+    }
     const elo = getActiveElo();
     const eloNorm = (elo - ELO_MIN) / (ELO_MAX - ELO_MIN);
     if (CFG.profile === 'full') {
@@ -344,11 +460,14 @@
   function armWatchdog(tok, fen) {
     clearTimeout(watchdog);
     const ep = getEffectiveEngineParams();
+    const np = getActiveNodePreset();
     const waitMs = mateRushActive
       ? ep.movetime + 900
-      : CFG.profile === 'full'
-        ? Math.max(950, ep.movetime + 450)
-        : Math.max(1400, ep.movetime + 750);
+      : np
+        ? Math.max(450, ep.movetime + 350)
+        : CFG.profile === 'full'
+          ? Math.max(950, ep.movetime + 450)
+          : Math.max(1400, ep.movetime + 750);
 
     watchdog = setTimeout(() => {
       if (tok !== bTok || !running) return;
@@ -388,7 +507,6 @@
     return `${prefix}${toSq}${promo}`;
   }
 
-  // ── ENGINE 1 HANDLER ─────────────────────────────────────────────────────────
   function onMainMsg(e) {
     const msg = typeof e.data === 'string' ? e.data : '';
     if (!running) return;
@@ -467,7 +585,6 @@
     }
   }
 
-  // ── ENGINE 2 HANDLER ─────────────────────────────────────────────────────────
   function onSecMsg(e) {
     const msg = typeof e.data === 'string' ? e.data : '';
     if (!running || !CFG.showEnemy) return;
@@ -505,7 +622,6 @@
     }
   }
 
-  // ── MATE RUSH (STABLE / NON-DROPPING) ────────────────────────────────────────
   function scheduleMateRetry(delay = 350) {
     clearTimeout(mateRetryTmr);
     if (!mateRushActive || !running) return;
@@ -644,7 +760,6 @@
     prevBestScoreForUs = currentBestScore;
   }
 
-  // ── QUERY ENGINE 1 ───────────────────────────────────────────────────────────
   function askBest(fen) {
     if (!fen || !running || !isMyTurn(fen)) return;
     if (isGameOverBoard(getBoard())) {
@@ -671,8 +786,9 @@
     applyEloToEngine();
     const ep = getEffectiveEngineParams();
     const elo = getActiveElo();
-    const needMulti = CFG.profile !== 'stockfish' || CFG.antiBlunder || elo < 1320;
-    const pvN = needMulti ? Math.max(5, ep.multiPV + 1) : 1;
+    const np = getActiveNodePreset();
+    const needMulti = np ? (np.multiPV > 1 || elo < 1320) : (CFG.profile !== 'stockfish' || CFG.antiBlunder || elo < 1320);
+    const pvN = needMulti ? Math.max(np ? np.multiPV : 5, ep.multiPV) : 1;
 
     try {
       engMain.postMessage('stop');
@@ -753,7 +869,6 @@
     return candidates.slice(0, Math.max(1, CFG.multiPV || 3));
   }
 
-  // ── QUERY ENGINE 2 ───────────────────────────────────────────────────────────
   function askEnemy(rawFen) {
     if (!CFG.showEnemy || !rawFen || !running) return;
     const bKey = getBoardPart(rawFen);
@@ -790,7 +905,6 @@
     }
   }
 
-  // ── TACTICAL & BESTMOVE SCORING ──────────────────────────────────────────────
   function computeAttacks(board, color) {
     const set = new Set();
     if (!board) return set;
@@ -888,23 +1002,23 @@
   function scoreMove(cand, board, turn, eAtk, mAtk, fen) {
     let adj = cand.score;
     const elo = getActiveElo();
-    if (CFG.profile === 'stockfish' && !CFG.antiBlunder) return adj;
+    const np = getActiveNodePreset();
+    if (!np && CFG.profile === 'stockfish' && !CFG.antiBlunder) return adj;
+    if (np && !np.antiBlunder) return adj;
     const mv = cand.move;
     if (!mv || mv.length < 4) return adj;
 
     const from = mv.slice(0, 2), to = mv.slice(2, 4);
     const mp = pieceAt(board, from), tp = pieceAt(board, to);
     const pv = PIECE_VAL[mp ? mp.type : 'p'] || 1;
-    const isFull = CFG.profile === 'full' || mateRushActive;
-    const eloScale = isFull ? 1.4 : Math.max(0.25, Math.min(1.25, (elo - ELO_MIN) / 2400));
+    const isFull = CFG.profile === 'full' || mateRushActive || CFG.nodePreset === 'godmode' || CFG.nodePreset === 'hacker';
+    const eloScale = isFull ? 1.45 : Math.max(0.25, Math.min(1.25, (elo - ELO_MIN) / 2400));
 
-    // Rescue threatened piece
     if (mp && eAtk.has(from)) {
       if (!eAtk.has(to)) adj += pv * 1.35 * eloScale;
       else if (mAtk.has(to)) adj += pv * 0.45 * eloScale;
     }
 
-    // Avoid hanging piece
     if (eAtk.has(to)) {
       if (!mAtk.has(to)) adj -= pv * 1.55 * eloScale;
       else {
@@ -913,14 +1027,12 @@
       }
     }
 
-    // Reward clean captures
     if (tp && tp.color !== turn) {
       const tv = PIECE_VAL[tp.type] || 1;
       adj += Math.min(4.0, tv * 0.55 * eloScale);
       if (!eAtk.has(to)) adj += tv * 0.75 * eloScale;
     }
 
-    // King safety
     if ((isFull || elo >= 1900) && opensKingShield(mv, board, turn)) {
       adj -= isFull ? 1.85 : 0.9;
     }
@@ -930,7 +1042,8 @@
     const tf = FILE_MAP[to[0]], tr = parseInt(to[1], 10);
     if (eK && tf && tr) {
       const dist = Math.abs(tf - eK.f) + Math.abs(tr - eK.r);
-      if (dist <= 2) adj += 1.25 * eloScale;
+      const aggBoost = CFG.nodePreset === 'fastgambit' ? 1.65 : 1.25;
+      if (dist <= 2) adj += aggBoost * eloScale;
       else if (dist <= 4) adj += 0.5 * eloScale;
     }
 
@@ -1013,11 +1126,14 @@
     if (tok !== bTok || !running) return;
     const fen = fenSnap || getFen();
     const elo = getActiveElo();
-    if (CFG.profile === 'stockfish' && !CFG.antiBlunder && elo >= 1320) {
+    const np = getActiveNodePreset();
+
+    if (!np && CFG.profile === 'stockfish' && !CFG.antiBlunder && elo >= 1320) {
       const top = lines[0] || { move: engineBest, score: 0, depth: 1, winPct: '50.0' };
       handleBest(engineBest || top.move, top, tok, fen);
       return;
     }
+
     const raw = lines.length ? lines.slice(0, 6) : [{ move: engineBest, score: 0, depth: 1, winPct: '50.0' }];
     const board = getBoard(), turn = getTurn(fen);
     const eAtk = getAttacked(board, turn === 'w' ? 'b' : 'w', fen);
@@ -1033,7 +1149,16 @@
     }
 
     let chosen = ranked[0].c, slipped = false, reason = '';
-    if (CFG.profile === 'stockfish') {
+    if (np) {
+      if (elo < 1100) {
+        chosen = applyLowEloSelection(ranked, elo) || ranked[0].c;
+        slipped = chosen.move !== ranked[0].c.move;
+        reason = slipped ? `node:${CFG.nodePreset}` : '';
+      } else {
+        chosen = ranked[0].c;
+      }
+      movesSinceSlip = slipped ? 0 : movesSinceSlip + 1;
+    } else if (CFG.profile === 'stockfish') {
       chosen = elo < 1320 ? (applyLowEloSelection(ranked, elo) || ranked[0].c) : ranked[0].c;
     } else if (CFG.profile === 'human') {
       if (elo < 1100 && Math.random() < 0.45) {
@@ -1114,7 +1239,6 @@
     return cands[0].move;
   }
 
-  // ── BOARD / FEN ──────────────────────────────────────────────────────────────
   function isFlipped() {
     const b = getBoard();
     if (!b) return false;
@@ -1188,7 +1312,6 @@
   function getTurn(fen) { return fen ? (fen.split(' ')[1] || myColor()) : myColor(); }
   function isMyTurn(fen) { return Boolean(fen) && getTurn(fen) === myColor(); }
 
-  // ── LOW-GPU PERSISTENT OVERLAY ───────────────────────────────────────────────
   function ensureHighlightStyle() {
     if (document.getElementById('cm-hl-style')) return;
     const st = document.createElement('style');
@@ -1315,7 +1438,6 @@
     const thick = (W / 8) * 0.075;
     let svgHtml = '';
 
-    // Enemy move brackets
     enemyList.forEach((l, i) => {
       if (!l || !l.move || l.move.length < 4) return;
       const alpha = i === 0 ? 0.7 : i === 1 ? 0.44 : 0.28;
@@ -1325,7 +1447,6 @@
       if (pTo) svgHtml += `<path class="cm-enemy-path" d="${pTo}" stroke="#94a3b8" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${alpha.toFixed(2)}"/>`;
     });
 
-    // Best move brackets
     layer.querySelectorAll('.cm-hl-pct').forEach(el => el.remove());
     if (bestMv && bestMv.length >= 4) {
       const pFrom = buildCornerPaths(bestMv.slice(0, 2), W, H, isFlipped());
@@ -1352,7 +1473,7 @@
 
   function scheduleBestArrowAppear(mv, targetBoardHash, info) {
     clearTimeout(bestAppearTmr);
-    const delayMs = mateRushActive ? 90 : CFG.profile === 'full' ? 120 : ARROW_APPEAR_DELAY;
+    const delayMs = mateRushActive ? 90 : getActiveNodePreset() ? 80 : CFG.profile === 'full' ? 120 : ARROW_APPEAR_DELAY;
     bestAppearTmr = setTimeout(() => {
       if (!running) return;
       const curFen = getFen();
@@ -1383,7 +1504,6 @@
     return false;
   }
 
-  // ── HANDLERS ─────────────────────────────────────────────────────────────────
   function handleBest(mv, info, tok, fenSnap) {
     if (tok !== bTok || !running) return;
     const fen = fenSnap || getFen();
@@ -1439,7 +1559,6 @@
     }
   }
 
-  // ── AUTO MOVE ────────────────────────────────────────────────────────────────
   function tapPoint(board, x, y, pointerId) {
     if (!board) return;
     let target = board;
@@ -1497,16 +1616,19 @@
       return;
     }
 
+    const np = getActiveNodePreset();
     const p = mateRushActive
-      ? { hop: 60, jitter: 12, jScale: 0.02 }
-      : CFG.profile === 'full'
-        ? { hop: 65, jitter: 18, jScale: 0.03 }
-        : (PACE[CFG.pace] || PACE.medium);
+      ? { hop: 55, jitter: 10, jScale: 0.02 }
+      : np
+        ? { hop: np.hop, jitter: np.jitter, jScale: np.jScale }
+        : CFG.profile === 'full'
+          ? { hop: 65, jitter: 18, jScale: 0.03 }
+          : (PACE[CFG.pace] || PACE.medium);
 
     const fl = isFlipped();
     const fromPt = computeSquareCenter(rect, fc, fr, fl, p, !isRetry);
     const toPtCoord = computeSquareCenter(rect, tc, tr, fl, p, !isRetry);
-    const hop = Math.max(55, p.hop + Math.random() * p.jitter);
+    const hop = Math.max(25, p.hop + Math.random() * p.jitter);
 
     tapPoint(board, fromPt.x, fromPt.y, 11);
     clearTimeout(moveTmr);
@@ -1518,7 +1640,7 @@
           return;
         }
         tapPoint(curBoard, toPtCoord.x, toPtCoord.y, 12);
-        setTimeout(() => handlePromo(mv[4] || 'q'), mateRushActive ? 75 : 190);
+        setTimeout(() => handlePromo(mv[4] || 'q'), mateRushActive ? 60 : np ? 90 : 190);
 
         clearTimeout(retryTmr);
         retryTmr = setTimeout(() => {
@@ -1539,7 +1661,7 @@
           } finally {
             autoMovePending = false;
           }
-        }, 240);
+        }, 200);
       } catch (e) {
         autoMovePending = false;
       }
@@ -1587,7 +1709,6 @@
     }, delay);
   }
 
-  // ── MAIN LOOP (LOW GPU / SMART POLLING) ──────────────────────────────────────
   let loopIv = null, rafPend = false, running = false, lastBoardHash = '';
 
   function tick() {
@@ -1662,7 +1783,9 @@
   }
 
   function getLoopMs() {
-    if (mateRushActive) return 260;
+    if (mateRushActive) return 240;
+    const np = getActiveNodePreset();
+    if (np && (CFG.nodePreset === 'godmode' || CFG.nodePreset === 'hacker' || CFG.nodePreset === 'fastgambit')) return 180;
     if (CFG.profile === 'full') return 280;
     return 380;
   }
@@ -1732,7 +1855,6 @@
     if (d) d.classList.remove('on');
   }
 
-  // ── UI SYNC ──────────────────────────────────────────────────────────────────
   function updatePillEval(mv, score, isMate, mateIn) {
     const pillText = document.getElementById('cm-pill-text');
     const evalEl = document.getElementById('cm-eval');
@@ -1743,6 +1865,7 @@
       evalEl.textContent = scStr;
       evalEl.style.color = score > 0.3 ? '#60a5fa' : score < -0.3 ? '#94a3b8' : '#e2e8f0';
     }
+    clampFloatingToViewport(document.getElementById('cm-pill'));
   }
 
   function setStatus(msg) {
@@ -1752,23 +1875,57 @@
     if (pt && (!running || msg === 'Paused' || msg === 'Opp turn' || msg === 'No board')) {
       pt.textContent = msg;
     }
+    clampFloatingToViewport(document.getElementById('cm-pill'));
+  }
+
+  function clampFloatingToViewport(el) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const pad = 6;
+    const maxLeft = Math.max(pad, window.innerWidth - rect.width - pad);
+    const maxTop = Math.max(pad, window.innerHeight - rect.height - pad);
+    if (rect.left < pad || rect.right > window.innerWidth - pad || rect.top < pad || rect.bottom > window.innerHeight - pad) {
+      const clampedLeft = Math.min(maxLeft, Math.max(pad, rect.left));
+      const clampedTop = Math.min(maxTop, Math.max(pad, rect.top));
+      el.style.left = Math.round(clampedLeft) + 'px';
+      el.style.top = Math.round(clampedTop) + 'px';
+      el.style.right = 'auto';
+      el.style.transform = 'none';
+    }
   }
 
   function syncEloUI(commitInput = true) {
     CFG.elo = clampElo(CFG.elo);
+    const np = getActiveNodePreset();
     const activeElo = getActiveElo();
-    const isFull = CFG.profile === 'full' || mateRushActive;
+    const locked = CFG.profile === 'full' || mateRushActive || Boolean(np);
     const eloSlider = document.getElementById('cm-elo-r'), eloInput = document.getElementById('cm-elo-in');
     const eloTier = document.getElementById('cm-elo-tier'), eloBox = document.getElementById('cm-elo-box');
     if (eloSlider) {
       eloSlider.value = String(activeElo);
-      eloSlider.disabled = isFull;
+      eloSlider.disabled = locked;
       eloSlider.style.setProperty('--pct', (((activeElo - ELO_MIN) / (ELO_MAX - ELO_MIN)) * 100) + '%');
     }
     if (eloInput && commitInput) eloInput.value = String(activeElo);
-    if (eloInput) eloInput.disabled = isFull;
-    if (eloTier) eloTier.textContent = isFull ? '3600 · Locked Full' : `${activeElo} · ${getEloTierLabel(activeElo)}`;
-    if (eloBox) eloBox.style.opacity = isFull ? '0.55' : '1';
+    if (eloInput) eloInput.disabled = locked;
+    if (eloTier) {
+      eloTier.textContent = np
+        ? `${activeElo} · Node ${np.label}`
+        : (CFG.profile === 'full' || mateRushActive)
+          ? '3600 · Locked Full'
+          : `${activeElo} · ${getEloTierLabel(activeElo)}`;
+    }
+    if (eloBox) eloBox.style.opacity = locked ? '0.6' : '1';
+  }
+
+  function syncNodeUI() {
+    document.querySelectorAll('.cm-nc').forEach(c => {
+      c.classList.toggle('on', Boolean(CFG.nodePreset && c.dataset.node === CFG.nodePreset));
+    });
+    const st = document.getElementById('cm-node-active-lbl');
+    const np = getActiveNodePreset();
+    if (st) st.textContent = np ? `${np.label} (${np.elo} Elo · d${np.depth})` : 'Off (Standard Mode)';
   }
 
   function syncProfileUI() {
@@ -1785,6 +1942,7 @@
       abRow.style.opacity = CFG.profile === 'full' ? '0.55' : '1';
     }
     syncEloUI(true);
+    syncNodeUI();
     syncDelays();
     syncPace();
   }
@@ -1792,6 +1950,7 @@
   function applyProfile(key) {
     if (!PROFILES[key]) return;
     CFG.profile = key;
+    CFG.nodePreset = null;
     if (key === 'full') CFG.antiBlunder = true;
     syncProfileUI();
     applyEloToEngine();
@@ -1804,29 +1963,76 @@
     }
   }
 
+  function applyNodePreset(key) {
+    if (!key || !NODE_PRESETS[key]) {
+      CFG.nodePreset = null;
+      syncProfileUI();
+      applyEloToEngine();
+      showToast('Node preset dilepas', 'info', 1600);
+    } else {
+      const np = NODE_PRESETS[key];
+      CFG.nodePreset = key;
+      CFG.antiBlunder = Boolean(np.antiBlunder);
+      const abEl = document.getElementById('cm-ab');
+      if (abEl) abEl.checked = CFG.antiBlunder;
+      syncProfileUI();
+      applyEloToEngine();
+      showToast(`Node: ${np.label} (${np.elo} Elo)`, 'best', 1800);
+    }
+    if (running) {
+      clearInterval(loopIv);
+      loopIv = setInterval(tick, getLoopMs());
+      lastBoardHash = '';
+      bResult = null;
+      tick();
+    }
+  }
+
   function syncDelays() {
     clampDelay();
+    const np = getActiveNodePreset();
     const fields = { delayMin: 'cm-mn', delayMax: 'cm-mx' }, labels = { delayMin: 'cm-mnv', delayMax: 'cm-mxv' };
-    for (const [k, id] of Object.entries(fields)) { const el = document.getElementById(id); if (el) el.value = String(CFG[k]); }
-    for (const [k, id] of Object.entries(labels)) { const el = document.getElementById(id); if (el) el.textContent = CFG[k] + 'ms'; }
+    for (const [k, id] of Object.entries(fields)) {
+      const el = document.getElementById(id);
+      if (el) el.value = String(np ? (k === 'delayMin' ? np.delayMin : np.delayMax) : CFG[k]);
+    }
+    for (const [k, id] of Object.entries(labels)) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = (np ? (k === 'delayMin' ? np.delayMin : np.delayMax) : CFG[k]) + 'ms';
+    }
     const ri = document.getElementById('cm-ri');
-    if (ri) ri.textContent = CFG.profile === 'full' ? `Full: ${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms` : `${CFG.delayMin}–${CFG.delayMax}ms`;
+    if (ri) {
+      ri.textContent = np
+        ? `Node ${np.label}: ${np.delayMin}–${np.delayMax}ms`
+        : CFG.profile === 'full'
+          ? `Full: ${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms`
+          : `${CFG.delayMin}–${CFG.delayMax}ms`;
+    }
   }
 
   function syncPace() {
-    document.querySelectorAll('.cm-pb').forEach(b => b.classList.toggle('on', b.dataset.p === CFG.pace));
+    document.querySelectorAll('.cm-pb').forEach(b => b.classList.toggle('on', !CFG.nodePreset && b.dataset.p === CFG.pace));
     const p = PACE[CFG.pace] || PACE.medium;
+    const np = getActiveNodePreset();
     const pi = document.getElementById('cm-pi');
-    if (pi) pi.textContent = CFG.profile === 'full' ? `Full (${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms)` : `${p.min}–${p.max}ms`;
+    if (pi) {
+      pi.textContent = np
+        ? `Node ${np.label} (${np.delayMin}–${np.delayMax}ms)`
+        : CFG.profile === 'full'
+          ? `Full (${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms)`
+          : `${p.min}–${p.max}ms`;
+    }
   }
 
   function applyPace(key) {
     const p = PACE[key];
     if (!p) return;
+    CFG.nodePreset = null;
     CFG.pace = key;
     CFG.delayMin = p.min;
     CFG.delayMax = p.max;
     clampDelay();
+    syncNodeUI();
     syncDelays();
     syncPace();
   }
@@ -1865,13 +2071,18 @@
       const ny = Math.max(6, Math.min(window.innerHeight - el.offsetHeight - 6, origTop + (pt.clientY - startY)));
       el.style.left = nx + 'px'; el.style.top = ny + 'px';
     };
-    const onUp = () => { dragging = false; };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      clampFloatingToViewport(el);
+    };
     handle.addEventListener('mousedown', onDown);
     handle.addEventListener('touchstart', onDown, { passive: true });
     window.addEventListener('mousemove', onMove);
     window.addEventListener('touchmove', onMove, { passive: true });
     window.addEventListener('mouseup', onUp);
     window.addEventListener('touchend', onUp);
+    window.addEventListener('resize', () => clampFloatingToViewport(el));
   }
 
   function buildUI() {
@@ -1882,19 +2093,19 @@
       S.id = 'cm-style';
       S.textContent = `
         :root{--cm-bg:#141519;--cm-surf:#1b1c22;--cm-surf2:#24262e;--cm-border:rgba(255,255,255,.08);--cm-border2:rgba(255,255,255,.15);--cm-acc:#3b82f6;--cm-acc-dim:rgba(59,130,246,.16);--cm-tx:#f1f5f9;--cm-tx2:#94a3b8;--cm-tx3:#64748b;--cm-r:10px;--cm-rs:7px}
-        #cm-pill{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:inline-flex;align-items:center;gap:12px;height:44px;padding:0 14px 0 10px;background:#18191e;border:1px solid rgba(255,255,255,.12);border-radius:999px;box-shadow:0 8px 20px rgba(0,0,0,.45);font:600 14px/1 system-ui,-apple-system,sans-serif;color:var(--cm-tx);user-select:none;max-width:94vw}
-        #cm-pill.mini{padding:0 10px;gap:8px;height:36px}
+        #cm-pill{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 8px;background:#18191e;border:1px solid rgba(255,255,255,.14);border-radius:999px;box-shadow:0 8px 20px rgba(0,0,0,.45);font:600 13px/1 system-ui,-apple-system,sans-serif;color:var(--cm-tx);user-select:none;max-width:calc(100vw - 12px);box-sizing:border-box}
+        #cm-pill.mini{padding:0 9px;gap:6px;height:34px}
         #cm-pill.mini .cm-pill-collapse{display:none}
-        .cm-pill-grip{display:flex;align-items:center;justify-content:center;width:16px;height:24px;color:#cbd5e1;cursor:grab;flex-shrink:0}
-        .cm-pill-grip svg{width:14px;height:14px}
-        #cm-pill-text{font-size:14px;font-weight:700;letter-spacing:-.01em;color:#f8fafc;white-space:nowrap}
-        .cm-pill-collapse{display:inline-flex;align-items:center;gap:10px}
-        .cm-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:transparent;border:none;color:#e2e8f0;cursor:pointer;padding:0}
-        .cm-pill-btn:hover{background:rgba(255,255,255,.1)}
-        .cm-pill-btn svg{width:16px;height:16px}
-        #cm-pill-dot{width:10px;height:10px;border-radius:50%;background:#cbd5e1;flex-shrink:0}
+        .cm-pill-grip{display:inline-flex;align-items:center;justify-content:center;width:14px;height:22px;color:#cbd5e1;cursor:grab;flex-shrink:0}
+        .cm-pill-grip svg{width:13px;height:13px}
+        #cm-pill-text{font-size:12.5px;font-weight:700;letter-spacing:-.01em;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:125px}
+        .cm-pill-collapse{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+        .cm-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#e2e8f0;cursor:pointer;padding:0;flex-shrink:0}
+        .cm-pill-btn:hover{background:rgba(255,255,255,.12)}
+        .cm-pill-btn svg{width:14px;height:14px}
+        #cm-pill-dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex-shrink:0}
         #cm-pill-dot.on{background:#3b82f6}
-        #cm-panel{position:fixed;top:66px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483646;width:304px;background:var(--cm-bg);border:1px solid var(--cm-border2);border-radius:12px;box-shadow:0 16px 36px rgba(0,0,0,.6);font:12px/1.5 system-ui,-apple-system,sans-serif;color:var(--cm-tx);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;overflow:hidden}
+        #cm-panel{position:fixed;top:62px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483646;width:min(308px,calc(100vw - 16px));background:var(--cm-bg);border:1px solid var(--cm-border2);border-radius:12px;box-shadow:0 16px 36px rgba(0,0,0,.6);font:12px/1.5 system-ui,-apple-system,sans-serif;color:var(--cm-tx);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;overflow:hidden;box-sizing:border-box}
         #cm-panel.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
         .cm-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--cm-border);background:var(--cm-surf)}
         .cm-brand{display:flex;align-items:center;gap:6px}
@@ -1909,7 +2120,7 @@
         #cm-mate-rush-btn{display:flex;align-items:center;justify-content:center;gap:7px;width:calc(100% - 28px);margin:10px 14px 2px;padding:8px 12px;background:rgba(239,68,68,.09);border:1px solid rgba(239,68,68,.25);border-radius:var(--cm-r);color:#fca5a5;font-size:11.5px;font-weight:650;cursor:pointer}
         .cm-body{display:flex;min-height:0}
         .cm-nav{width:70px;flex-shrink:0;background:var(--cm-surf);border-right:1px solid var(--cm-border);padding:8px 0;display:flex;flex-direction:column;gap:2px}
-        .cm-nb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;margin:0 5px;border-radius:var(--cm-rs);color:var(--cm-tx3);font-size:9.5px;font-weight:600;cursor:pointer;border:none;background:transparent}
+        .cm-nb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px;margin:0 5px;border-radius:var(--cm-rs);color:var(--cm-tx3);font-size:9.5px;font-weight:600;cursor:pointer;border:none;background:transparent}
         .cm-nb svg{width:15px;height:15px}
         .cm-nb.on{color:#60a5fa;background:var(--cm-acc-dim)}
         .cm-content{flex:1;min-width:0;max-height:370px;overflow-y:auto;scrollbar-width:none}
@@ -1919,13 +2130,15 @@
         .cm-sec{font-size:9.5px;font-weight:650;color:var(--cm-tx3);text-transform:uppercase;margin:11px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--cm-border)}
         .cm-sec:first-child{margin-top:0}
         .cm-profs{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
-        .cm-pc{width:100%;text-align:left;background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:4px;padding:8px 10px;cursor:pointer}
-        .cm-pc.on{background:var(--cm-acc-dim);border-color:rgba(59,130,246,.4)}
+        .cm-pc,.cm-nc{width:100%;text-align:left;background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:4px;padding:7px 9px;cursor:pointer}
+        .cm-pc.on,.cm-nc.on{background:var(--cm-acc-dim);border-color:rgba(59,130,246,.42)}
         .cm-pc-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
         .cm-pc-name{font-size:11px;font-weight:650;color:var(--cm-tx)}
-        .cm-pc.on .cm-pc-name{color:#93c5fd}
+        .cm-pc.on .cm-pc-name,.cm-nc.on .cm-pc-name{color:#93c5fd}
         .cm-pc-tag{font-size:8.5px;font-weight:700;color:var(--cm-tx3);background:rgba(255,255,255,.05);padding:1px 5px;border-radius:3px}
-        .cm-pc-desc{font-size:10px;color:var(--cm-tx3);line-height:1.35}
+        .cm-pc-desc{font-size:10px;color:var(--cm-tx3);line-height:1.32}
+        .cm-node-reset{width:100%;margin-top:6px;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:var(--cm-rs);color:var(--cm-tx2);font-size:10.5px;font-weight:600;padding:6px 8px;cursor:pointer}
+        .cm-node-reset:hover{color:var(--cm-tx)}
         .cm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--cm-border)}
         .cm-row:last-child{border-bottom:none}
         .cm-rl{font-size:11.5px;font-weight:600;color:var(--cm-tx);display:block}
@@ -1973,6 +2186,13 @@
       `;
       (document.body || document.documentElement).appendChild(pill);
 
+      const nodeButtonsHtml = Object.entries(NODE_PRESETS).map(([k, np]) => `
+        <button type="button" class="cm-nc" data-node="${k}">
+          <div class="cm-pc-h"><span class="cm-pc-name">${np.label}</span><span class="cm-pc-tag">${np.tag}</span></div>
+          <div class="cm-pc-desc">${np.desc}</div>
+        </button>
+      `).join('');
+
       const panel = document.createElement('div');
       panel.id = 'cm-panel';
       panel.innerHTML = `
@@ -1992,6 +2212,7 @@
         <div class="cm-body">
           <nav class="cm-nav">
             <button class="cm-nb on" data-t="engine" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2m7.07-5.07l-1.41-1.41M4.93 4.93l1.41 1.41M2 12h2m16 0h2"/></svg>Engine</button>
+            <button class="cm-nb" data-t="node" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>Node</button>
             <button class="cm-nb" data-t="auto" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="5,3 19,12 5,21"/></svg>Auto</button>
             <button class="cm-nb" data-t="sliders" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>Params</button>
             <button class="cm-nb" data-t="info" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="12" x2="12" y2="16"/></svg>Info</button>
@@ -2025,6 +2246,12 @@
                 <div class="cm-slr-top"><span class="cm-slr-lbl">Miss Level</span><span class="cm-slr-val" id="cm-mlv">M${CFG.missLevel}</span></div>
                 <input type="range" id="cm-ml" min="1" max="4" step="1" value="${CFG.missLevel}">
               </div>
+            </div>
+            <div class="cm-pane" data-p="node">
+              <div class="cm-sec">Engine Node Presets</div>
+              <div class="cm-box"><div class="cm-box-h">Status Node</div><span class="cm-stat" id="cm-node-active-lbl">Off (Standard Mode)</span></div>
+              <div class="cm-profs">${nodeButtonsHtml}</div>
+              <button type="button" class="cm-node-reset" id="cm-node-clear">Kembali ke Mode Standar</button>
             </div>
             <div class="cm-pane" data-p="auto">
               <div class="cm-row"><div><span class="cm-rl">Auto Move</span><span class="cm-rs">Tap otomatis saat giliran kamu</span></div><label class="sw"><input type="checkbox" id="cm-am"><span class="sl"></span></label></div>
@@ -2063,6 +2290,19 @@
 
       makeDraggable(pill, pill.querySelector('.cm-pill-grip'));
 
+      const openPanel = () => {
+        pill.classList.remove('mini');
+        panel.classList.add('on');
+        clampFloatingToViewport(pill);
+        clampFloatingToViewport(panel);
+      };
+
+      document.getElementById('cm-pill-text').addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (panel.classList.contains('on')) panel.classList.remove('on');
+        else openPanel();
+      });
+
       document.getElementById('cm-pill-pause').addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         const engEl = document.getElementById('cm-eng');
@@ -2074,12 +2314,17 @@
         e.preventDefault(); e.stopPropagation();
         pill.classList.remove('mini');
         panel.classList.toggle('on');
+        if (panel.classList.contains('on')) {
+          clampFloatingToViewport(pill);
+          clampFloatingToViewport(panel);
+        }
       });
 
       document.getElementById('cm-mini-btn').addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         panel.classList.remove('on');
         pill.classList.add('mini');
+        clampFloatingToViewport(pill);
       });
 
       document.querySelectorAll('.cm-nb').forEach(b => {
@@ -2093,11 +2338,15 @@
 
       document.getElementById('cm-mate-rush-btn').onclick = () => toggleMateRush();
       document.querySelectorAll('.cm-pc').forEach(c => { c.onclick = () => applyProfile(c.dataset.prof); });
+      document.querySelectorAll('.cm-nc').forEach(c => { c.onclick = () => applyNodePreset(c.dataset.node); });
+      document.getElementById('cm-node-clear').onclick = () => applyNodePreset(null);
       document.getElementById('cm-eng').onchange = e => (e.target.checked ? startLoop() : stopLoop());
 
       const setEloValue = (val, commitInput = true) => {
+        CFG.nodePreset = null;
         CFG.elo = clampElo(val);
         syncEloUI(commitInput);
+        syncNodeUI();
         applyEloToEngine();
         if (running) { lastBoardHash = ''; bResult = null; tick(); }
       };
@@ -2107,7 +2356,7 @@
       if (eloInput) {
         eloInput.oninput = e => {
           const r = parseInt(e.target.value, 10);
-          if (!isNaN(r)) { CFG.elo = clampElo(r); syncEloUI(false); }
+          if (!isNaN(r)) { CFG.nodePreset = null; CFG.elo = clampElo(r); syncEloUI(false); syncNodeUI(); }
         };
         eloInput.onchange = e => setEloValue(e.target.value, true);
         eloInput.onblur = e => setEloValue(e.target.value, true);
@@ -2165,7 +2414,7 @@
         const el = document.getElementById(id);
         if (!el) return;
         const key = id === 'cm-mn' ? 'delayMin' : 'delayMax';
-        el.oninput = e => { CFG[key] = parseInt(e.target.value, 10); syncDelays(); };
+        el.oninput = e => { CFG.nodePreset = null; CFG[key] = parseInt(e.target.value, 10); syncDelays(); syncNodeUI(); };
       });
 
       document.querySelectorAll('.cm-pb').forEach(b => { b.onclick = () => applyPace(b.dataset.p); });
@@ -2176,6 +2425,7 @@
       });
 
       syncProfileUI();
+      clampFloatingToViewport(pill);
     } catch (e) {}
   }
 
@@ -2184,7 +2434,7 @@
   function init() {
     buildUI();
     initEngines().catch(() => {});
-    log('Ready v5 — Mate Rush Fixed + Low-GPU Overlay');
+    log('Ready v7 — Sidebar Node Presets Added');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
