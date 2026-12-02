@@ -1,5 +1,10 @@
 (function () {
-  if (window.__chessmintpro_loaded) return;
+  const STORAGE_KEY = 'chessmint_pro_state_v12';
+
+  // Bersihkan instance lama jika script di-inject ulang
+  if (typeof window.__chessmintpro_cleanup === 'function') {
+    try { window.__chessmintpro_cleanup(); } catch (e) {}
+  }
   window.__chessmintpro_loaded = true;
 
   const SAFE_MIN = 1200, SAFE_MAX = 6500, COOLDOWN = 1100;
@@ -23,7 +28,6 @@
     full:      { label: 'Full Mode',      tag: 'MAX 3600' },
   };
 
-  // 6 Node Presets (exceeding standard profile limits when selected; null = untouched standard mode)
   const NODE_PRESETS = {
     noob: {
       label: 'Noob',
@@ -140,18 +144,65 @@
     mateRush: false,
   };
 
+  let savedUiPos = { pill: null, panel: null };
+
+  function loadSavedState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.cfg && typeof parsed.cfg === 'object') {
+        Object.keys(CFG).forEach((k) => {
+          if (k in parsed.cfg && parsed.cfg[k] !== undefined) {
+            CFG[k] = parsed.cfg[k];
+          }
+        });
+        CFG.mateRush = false;
+        if (CFG.nodePreset && !NODE_PRESETS[CFG.nodePreset]) CFG.nodePreset = null;
+        if (!PROFILES[CFG.profile]) CFG.profile = 'human';
+        if (!PACE[CFG.pace]) CFG.pace = 'medium';
+      }
+      if (parsed && parsed.uiPos && typeof parsed.uiPos === 'object') {
+        savedUiPos = parsed.uiPos;
+      }
+    } catch (e) {}
+  }
+
+  function saveState() {
+    try {
+      const pill = document.getElementById('cm-pill');
+      const panel = document.getElementById('cm-panel');
+      const pos = {
+        pill: pill && pill.style.left ? { left: pill.style.left, top: pill.style.top } : savedUiPos.pill,
+        panel: panel && panel.style.left ? { left: panel.style.left, top: panel.style.top } : savedUiPos.panel,
+      };
+      savedUiPos = pos;
+      const cfgCopy = { ...CFG, mateRush: false };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ cfg: cfgCopy, uiPos: pos }));
+    } catch (e) {}
+  }
+
+  loadSavedState();
+
   function getActiveNodePreset() {
     return CFG.nodePreset && NODE_PRESETS[CFG.nodePreset] ? NODE_PRESETS[CFG.nodePreset] : null;
   }
 
   // ── STATE ────────────────────────────────────────────────────────────────────
-  let mateRushActive = false, mateRushSearching = false, mateRushTargetFen = '';
+  let mateRushActive = false, mateRushSearching = false, mateRushTargetFen = '', mateRushDeepStage = false;
   let prevBestScoreForUs = null;
   let recentChecks = new Map(), movesSinceSlip = 4;
-  let watchdog = null, enemyWatchdog = null, moveTmr = null, retryTmr = null, bestAppearTmr = null, mateRetryTmr = null;
+  let watchdog = null, enemyWatchdog = null, moveTmr = null, retryTmr = null, bestAppearTmr = null, mateRetryTmr = null, promoTimers = [];
   let lastExec = 0, autoMovePending = false, lastMovedBoard = '', lockedBoardHash = '', lockedTurn = '';
   let atkCacheKey = '', atkCacheW = null, atkCacheB = null;
   let domSnapKey = '', domPieceMap = null;
+  let reinitMainTmr = null, reinitSecTmr = null;
+  let lastReachedDepth = 0, lastWinPct = '50.0';
+
+  // Castling & En Passant tracking state
+  let prevBoardMap = null, prevBoardPart = '';
+  let castlingRights = { wk: true, wq: true, bk: true, bq: true };
+  let enPassantSq = '-';
 
   const ENGINE_URLS = [
     '/bundles/app/js/vendor/jschessengine/stockfish.asm.1abfa10c.js',
@@ -190,6 +241,15 @@
     return evalToWinPct(sc, isMate, mateIn);
   }
 
+  function updateTelemetryMeta(depthVal, winPctVal) {
+    if (typeof depthVal === 'number' && depthVal > 0) lastReachedDepth = depthVal;
+    if (winPctVal) lastWinPct = String(winPctVal);
+    const dEl = document.getElementById('cm-meta-depth');
+    const wEl = document.getElementById('cm-meta-win');
+    if (dEl) dEl.textContent = lastReachedDepth > 0 ? `D${lastReachedDepth}` : '—';
+    if (wEl) wEl.textContent = `${lastWinPct}%`;
+  }
+
   function showToast(msg, type = 'info', duration = 2400) {
     let container = document.getElementById('cm-toast-container');
     if (!container) {
@@ -199,24 +259,24 @@
       (document.body || document.documentElement).appendChild(container);
     }
     const colors = {
-      blunder:    { bg: '#3d0f0f', border: '#7f1d1d', text: '#fca5a5', dot: '#ef4444', label: 'BLUNDER' },
-      mistake:    { bg: '#2d1a06', border: '#78350f', text: '#fcd34d', dot: '#f59e0b', label: 'MISTAKE' },
-      inaccuracy: { bg: '#1a1a06', border: '#3d3d0a', text: '#fde68a', dot: '#eab308', label: 'INACCURACY' },
-      good:       { bg: '#06201a', border: '#065f46', text: '#6ee7b7', dot: '#10b981', label: 'GOOD MOVE' },
-      best:       { bg: '#0a1a2e', border: '#1e3a5f', text: '#93c5fd', dot: '#3b82f6', label: 'BEST MOVE' },
-      mate:       { bg: '#1a0a2e', border: '#4c1d95', text: '#c4b5fd', dot: '#8b5cf6', label: 'CHECKMATE' },
-      info:       { bg: '#111117', border: 'rgba(255,255,255,.1)', text: '#a1a1aa', dot: '#52525b', label: '' },
-      rush:       { bg: '#1f0b0b', border: '#991b1b', text: '#fca5a5', dot: '#ef4444', label: 'MATE RUSH' },
+      blunder:    { bg: '#261013', border: 'rgba(239,68,68,.35)', text: '#fca5a5', dot: '#ef4444', label: 'BLUNDER' },
+      mistake:    { bg: '#22170a', border: 'rgba(245,158,11,.35)', text: '#fcd34d', dot: '#f59e0b', label: 'MISTAKE' },
+      inaccuracy: { bg: '#1e1d0b', border: 'rgba(234,179,8,.3)', text: '#fde68a', dot: '#eab308', label: 'INACCURACY' },
+      good:       { bg: '#0c1f19', border: 'rgba(16,185,129,.3)', text: '#6ee7b7', dot: '#10b981', label: 'GOOD MOVE' },
+      best:       { bg: '#101826', border: 'rgba(59,130,246,.35)', text: '#93c5fd', dot: '#3b82f6', label: 'BEST MOVE' },
+      mate:       { bg: '#191126', border: 'rgba(139,92,246,.38)', text: '#c4b5fd', dot: '#8b5cf6', label: 'CHECKMATE' },
+      info:       { bg: '#16171c', border: 'rgba(255,255,255,.11)', text: '#cbd5e1', dot: '#94a3b8', label: '' },
+      rush:       { bg: '#241013', border: 'rgba(239,68,68,.4)', text: '#fca5a5', dot: '#ef4444', label: 'MATE RUSH' },
     };
     const c = colors[type] || colors.info;
     const toast = document.createElement('div');
-    toast.style.cssText = `background:${c.bg};border:1px solid ${c.border};border-radius:8px;padding:6px 12px;font:500 11px/1.2 system-ui,-apple-system,sans-serif;color:${c.text};display:flex;align-items:center;gap:7px;box-shadow:0 4px 14px rgba(0,0,0,.55);pointer-events:none;white-space:nowrap`;
+    toast.style.cssText = `background:${c.bg};border:1px solid ${c.border};border-radius:999px;padding:6px 12px;font:600 11px/1.2 system-ui,-apple-system,sans-serif;color:${c.text};display:flex;align-items:center;gap:7px;box-shadow:0 8px 20px rgba(0,0,0,.5);pointer-events:none;white-space:nowrap`;
     const dot = document.createElement('span');
     dot.style.cssText = `width:6px;height:6px;border-radius:50%;background:${c.dot};flex-shrink:0`;
     toast.appendChild(dot);
     if (c.label) {
       const lbl = document.createElement('span');
-      lbl.style.cssText = `font-size:9px;font-weight:700;letter-spacing:.6px;color:${c.dot}`;
+      lbl.style.cssText = `font-size:9px;font-weight:700;letter-spacing:.5px;color:${c.dot}`;
       lbl.textContent = c.label;
       toast.appendChild(lbl);
     }
@@ -249,6 +309,22 @@
 
   function getBoard() {
     return document.querySelector('wc-chess-board') || document.querySelector('chess-board') || null;
+  }
+
+  function isPieceDragging(board) {
+    if (!board) return false;
+    const dragSelectors = ['.dragging', '.piece.dragging', '[data-dragging="true"]'];
+    for (const sel of dragSelectors) {
+      if (board.querySelector(sel)) return true;
+      if (board.shadowRoot && board.shadowRoot.querySelector(sel)) return true;
+    }
+    const pieces = queryPieces(board);
+    for (let i = 0; i < pieces.length; i++) {
+      const el = pieces[i];
+      const tr = el.style && el.style.transform ? el.style.transform : '';
+      if (tr && tr.includes('translate(')) return true;
+    }
+    return false;
   }
 
   function queryPieces(board) {
@@ -285,12 +361,6 @@
     return map;
   }
 
-  function findPieceAt(board, fileNum, rankNum) {
-    const m = scanBoardPieces(board);
-    const entry = m.get(`${fileNum}${rankNum}`);
-    return entry ? entry.el : null;
-  }
-
   function pieceAt(board, coord) {
     if (!coord || coord.length < 2) return null;
     const f = FILE_MAP[coord[0].toLowerCase()], r = parseInt(coord[1], 10);
@@ -300,6 +370,14 @@
     return entry ? { color: entry.color, type: entry.type } : null;
   }
 
+  function isCheckmateBannerVisible() {
+    const txtEl = document.querySelector('.game-over-modal-component .game-over-header-title, .game-over-modal-content, [class*="game-over"] h1, [class*="game-over"] h2');
+    const txt = txtEl ? (txtEl.textContent || '').toLowerCase() : '';
+    if (txt.includes('checkmate') || txt.includes('skakmat') || txt.includes('won by checkmate')) return true;
+    const endModal = document.querySelector('.game-over-modal-component, .board-modal-container .game-over-buttons-component, [class*="game-over-modal"]');
+    return Boolean(endModal && endModal.offsetParent !== null);
+  }
+
   function isGameOverBoard(board) {
     if (!board) return false;
     const kings = [];
@@ -307,7 +385,8 @@
     m.forEach((v, k) => {
       if (v.type === 'k') kings.push({ color: v.color, f: parseInt(k[0], 10), r: parseInt(k[1], 10) });
     });
-    return kings.length < 2;
+    if (kings.length < 2) return true;
+    return isCheckmateBannerVisible();
   }
 
   function clampElo(val) {
@@ -316,9 +395,10 @@
   }
 
   function getActiveElo() {
+    if (mateRushActive) return ELO_MAX;
     const np = getActiveNodePreset();
-    if (np) return mateRushActive ? ELO_MAX : clampElo(np.elo);
-    return (CFG.profile === 'full' || mateRushActive) ? ELO_MAX : clampElo(CFG.elo);
+    if (np) return clampElo(np.elo);
+    return CFG.profile === 'full' ? ELO_MAX : clampElo(CFG.elo);
   }
 
   function getEloTierLabel(elo) {
@@ -355,11 +435,49 @@
     return w;
   }
 
+  function scheduleWorkerReinit(slot) {
+    if (slot === 'main') {
+      clearTimeout(reinitMainTmr);
+      reinitMainTmr = setTimeout(async () => {
+        if (engMain || !window.__chessmintpro_loaded) return;
+        try {
+          const w1 = await createWorkerFromUrl(ENGINE_URLS[0]);
+          w1.onmessage = onMainMsg;
+          w1.onerror = () => { mainBusy = false; mateRushSearching = false; if (engMain === w1) engMain = null; updateEngineBadge(); scheduleWorkerReinit('main'); };
+          engMain = w1;
+          w1.postMessage('uci');
+          applyEloToEngine();
+          updateEngineBadge();
+          log('Engine 1 respawned');
+        } catch (e) {
+          scheduleWorkerReinit('main');
+        }
+      }, 1500);
+    } else if (slot === 'sec') {
+      clearTimeout(reinitSecTmr);
+      reinitSecTmr = setTimeout(async () => {
+        if (engSec || !window.__chessmintpro_loaded) return;
+        try {
+          const w2 = await createWorkerFromUrl(ENGINE_URLS[1]);
+          w2.onmessage = onSecMsg;
+          w2.onerror = () => { secBusy = false; if (engSec === w2) engSec = null; updateEngineBadge(); scheduleWorkerReinit('sec'); };
+          engSec = w2;
+          w2.postMessage('uci');
+          w2.postMessage('setoption name Skill Level value 20');
+          updateEngineBadge();
+          log('Engine 2 respawned');
+        } catch (e) {
+          scheduleWorkerReinit('sec');
+        }
+      }, 1800);
+    }
+  }
+
   async function initEngines() {
     try {
       const w1 = await createWorkerFromUrl(ENGINE_URLS[0]);
       w1.onmessage = onMainMsg;
-      w1.onerror = () => { mainBusy = false; mateRushSearching = false; if (engMain === w1) engMain = null; updateEngineBadge(); };
+      w1.onerror = () => { mainBusy = false; mateRushSearching = false; if (engMain === w1) engMain = null; updateEngineBadge(); scheduleWorkerReinit('main'); };
       engMain = w1;
       w1.postMessage('uci');
       applyEloToEngine();
@@ -367,12 +485,13 @@
     } catch (e) {
       engMain = null;
       log('Engine 1 failed: ' + e.message);
+      scheduleWorkerReinit('main');
     }
 
     try {
       const w2 = await createWorkerFromUrl(ENGINE_URLS[1]);
       w2.onmessage = onSecMsg;
-      w2.onerror = () => { secBusy = false; if (engSec === w2) engSec = null; updateEngineBadge(); };
+      w2.onerror = () => { secBusy = false; if (engSec === w2) engSec = null; updateEngineBadge(); scheduleWorkerReinit('sec'); };
       engSec = w2;
       w2.postMessage('uci');
       w2.postMessage('setoption name Skill Level value 20');
@@ -380,6 +499,7 @@
     } catch (e) {
       engSec = null;
       log('Engine 2 failed: ' + e.message);
+      scheduleWorkerReinit('sec');
     }
 
     if (!engMain && engSec) {
@@ -404,18 +524,22 @@
     CFG.delayMax = Math.max(CFG.delayMin + 300, Math.min(SAFE_MAX, CFG.delayMax));
   }
 
-  function safeDelay() {
-    if (mateRushActive) return 240 + Math.random() * 120;
+  function safeDelay(info = null) {
+    const urgentMate = Boolean(info && info.isMate && info.mateIn > 0 && info.mateIn <= 4);
+    if (mateRushActive) return urgentMate ? 90 + Math.random() * 55 : 160 + Math.random() * 85;
     const np = getActiveNodePreset();
     if (np) {
-      const lo = np.delayMin;
-      const hi = Math.max(lo + 20, np.delayMax);
+      const factor = urgentMate ? 0.65 : 1;
+      const lo = Math.max(40, Math.round(np.delayMin * factor));
+      const hi = Math.max(lo + 20, Math.round(np.delayMax * factor));
       const raw = lo + Math.random() * (hi - lo);
-      const cool = Math.max(0, (np.cooldown || 0) - (Date.now() - lastExec));
+      const cool = Math.max(0, Math.round((np.cooldown || 0) * factor) - (Date.now() - lastExec));
       return Math.round(raw + cool);
     }
     if (CFG.profile === 'full') {
-      const raw = FULL_MIN_DELAY + Math.random() * (FULL_MAX_DELAY - FULL_MIN_DELAY);
+      const lo = urgentMate ? Math.max(240, Math.round(FULL_MIN_DELAY * 0.65)) : FULL_MIN_DELAY;
+      const hi = urgentMate ? Math.max(lo + 80, Math.round(FULL_MAX_DELAY * 0.65)) : FULL_MAX_DELAY;
+      const raw = lo + Math.random() * (hi - lo);
       const cool = Math.max(0, FULL_COOLDOWN - (Date.now() - lastExec));
       return Math.round(raw + cool);
     }
@@ -427,7 +551,11 @@
   }
 
   function getEffectiveEngineParams() {
-    if (mateRushActive) return { depth: 16, movetime: 750, multiPV: 1 };
+    if (mateRushActive) {
+      return mateRushDeepStage
+        ? { depth: 18, movetime: 720, multiPV: 2 }
+        : { depth: 10, movetime: 240, multiPV: 2 };
+    }
     const np = getActiveNodePreset();
     if (np) {
       return {
@@ -457,12 +585,44 @@
     };
   }
 
+  function pickStrongMove(lines, fallbackUci, fen) {
+    const valid = (Array.isArray(lines) ? lines : [])
+      .filter(l => l && l.move)
+      .sort((a, b) => {
+        if (a.isMate && a.mateIn > 0 && b.isMate && b.mateIn > 0) return a.mateIn - b.mateIn;
+        if (a.isMate && a.mateIn > 0) return -1;
+        if (b.isMate && b.mateIn > 0) return 1;
+        return (b.score || 0) - (a.score || 0);
+      });
+
+    const mateLine = valid.find(l => l.isMate && l.mateIn > 0);
+    if (mateLine) return { move: mateLine.move, info: mateLine, isForcedMate: true };
+
+    const board = getBoard(), turn = getTurn(fen);
+    const eAtk = getAttacked(board, turn === 'w' ? 'b' : 'w', fen);
+    const mAtk = getAttacked(board, turn, fen);
+
+    const pool = valid.length
+      ? valid
+      : (fallbackUci && fallbackUci !== '(none)' ? [{ move: fallbackUci, score: 0, depth: 1, winPct: '50.0' }] : []);
+
+    if (pool.length) {
+      const ranked = pool
+        .map(c => ({ c, adj: scoreMove(c, board, turn, eAtk, mAtk, fen) }))
+        .sort((a, b) => b.adj - a.adj);
+      return { move: ranked[0].c.move, info: ranked[0].c, isForcedMate: false };
+    }
+
+    const fb = fallbackMove(fen);
+    return fb ? { move: fb, info: { score: 0, depth: 1, winPct: '50.0' }, isForcedMate: false } : null;
+  }
+
   function armWatchdog(tok, fen) {
     clearTimeout(watchdog);
     const ep = getEffectiveEngineParams();
     const np = getActiveNodePreset();
     const waitMs = mateRushActive
-      ? ep.movetime + 900
+      ? ep.movetime + 550
       : np
         ? Math.max(450, ep.movetime + 350)
         : CFG.profile === 'full'
@@ -475,9 +635,12 @@
       mateRushSearching = false;
       const f = getFen();
       if (!f || !isMyTurn(f)) return;
-      const fb = fallbackMove(fen || f);
-      if (fb) handleBest(fb, { score: 0, depth: 1, winPct: '50.0' }, tok, fen || f);
-      if (mateRushActive) scheduleMateRetry(350);
+      const lines = Object.values(bLines).filter(l => l && l.move);
+      const picked = pickStrongMove(lines, '', fen || f);
+      if (picked && picked.move) {
+        handleBest(picked.move, picked.info || { score: 0, depth: 1, winPct: '50.0' }, tok, fen || f);
+      }
+      if (mateRushActive) scheduleMateRetry(220);
     }, waitMs);
   }
 
@@ -522,6 +685,10 @@
 
       if (tok !== bTok || !running) return;
       const curFen = getFen();
+      if (isGameOverBoard(getBoard())) {
+        if (mateRushActive) stopMateRush('Checkmate!');
+        return;
+      }
       if (!curFen || !isMyTurn(curFen)) {
         clearArrows('best');
         bResult = null;
@@ -529,20 +696,27 @@
       }
 
       if (mateRushActive) {
-        const mateLine = lines.find(l => l.isMate && l.mateIn > 0) || lines[0];
-        const chosenRushMove = (mateLine && mateLine.move) || (mv && mv !== '(none)' ? mv : fallbackMove(fSnap || curFen));
-        if (chosenRushMove) {
-          const matIn = mateLine && mateLine.isMate && mateLine.mateIn > 0 ? mateLine.mateIn : 0;
+        const picked = pickStrongMove(lines, mv, fSnap || curFen);
+        const foundMate = Boolean(picked && picked.isForcedMate && picked.info && picked.info.mateIn > 0);
+
+        if (!foundMate && !mateRushDeepStage && (fSnap || curFen) === mateRushTargetFen) {
+          mateRushDeepStage = true;
+          askMateRush(fSnap || curFen);
+          return;
+        }
+
+        if (picked && picked.move) {
+          const matIn = foundMate ? picked.info.mateIn : 0;
           if (matIn > 0) {
             setStatus(`M${matIn}`);
             updateMateRushButton(true, matIn);
           } else {
-            setStatus('Rush...');
+            setStatus('Hunt...');
             updateMateRushButton(true, 0);
           }
-          handleBest(chosenRushMove, mateLine || { score: 8, depth: 12, winPct: '99.5' }, tok, fSnap || curFen);
+          handleBest(picked.move, picked.info || { score: 8, depth: 14, winPct: '99.5', isForcedMate: foundMate }, tok, fSnap || curFen);
         } else {
-          scheduleMateRetry(400);
+          scheduleMateRetry(220);
         }
         return;
       }
@@ -579,7 +753,13 @@
       const winPct = evalToWinPct(score, isMate, mateIn);
       const entry = { move: mv, score, depth, isMate, mateIn, pvMoves, winPct };
       bLines[idx] = entry;
-      if (idx === 1 && isMyTurn(getFen())) {
+
+      if (mateRushActive && isMate && mateIn > 0 && mateIn <= 2 && engMain) {
+        try { engMain.postMessage('stop'); } catch (e) {}
+      }
+
+      if ((idx === 1 || (isMate && mateIn > 0)) && isMyTurn(getFen())) {
+        updateTelemetryMeta(depth, winPct);
         updatePillEval(mv, entry.score, entry.isMate, entry.mateIn);
       }
     }
@@ -622,21 +802,21 @@
     }
   }
 
-  function scheduleMateRetry(delay = 350) {
+  function scheduleMateRetry(delay = 220) {
     clearTimeout(mateRetryTmr);
     if (!mateRushActive || !running) return;
     mateRetryTmr = setTimeout(() => {
       if (!mateRushActive || !running) return;
       const b = getBoard();
       if (isGameOverBoard(b)) {
-        stopMateRush('Checkmate / End');
+        stopMateRush('Checkmate!');
         return;
       }
       const f = getFen();
       if (f && isMyTurn(f) && !mateRushSearching && !autoMovePending) {
         askMateRush(f);
       } else if (mateRushActive) {
-        scheduleMateRetry(400);
+        scheduleMateRetry(260);
       }
     }, delay);
   }
@@ -644,10 +824,14 @@
   function askMateRush(fen) {
     if (!fen || !running || !mateRushActive || !isMyTurn(fen)) return;
     if (isGameOverBoard(getBoard())) {
-      stopMateRush('Checkmate / End');
+      stopMateRush('Checkmate!');
       return;
     }
-    if (mateRushSearching && mateRushTargetFen === fen && (Date.now() - mainStartedAt < 1800)) return;
+    if (mateRushSearching && mateRushTargetFen === fen && (Date.now() - mainStartedAt < 1500)) return;
+
+    if (mateRushTargetFen !== fen) {
+      mateRushDeepStage = false;
+    }
 
     bTok++;
     bFen = fen;
@@ -660,35 +844,42 @@
     if (!engMain) {
       mainBusy = false;
       mateRushSearching = false;
-      const fb = fallbackMove(fen);
-      if (fb) handleBest(fb, { score: 6, depth: 1, winPct: '99.0' }, bTok, fen);
+      const picked = pickStrongMove([], '', fen);
+      if (picked && picked.move) handleBest(picked.move, picked.info || { score: 8, depth: 1, winPct: '99.5' }, bTok, fen);
       return;
     }
 
+    const ep = getEffectiveEngineParams();
     try {
       engMain.postMessage('stop');
       engMain.postMessage('setoption name Skill Level value 20');
-      engMain.postMessage('setoption name MultiPV value 1');
+      engMain.postMessage(`setoption name MultiPV value ${ep.multiPV}`);
       engMain.postMessage(`position fen ${fen}`);
-      engMain.postMessage('go depth 16 movetime 750');
+      engMain.postMessage(`go depth ${ep.depth} movetime ${ep.movetime}`);
       armWatchdog(bTok, fen);
-      setStatus('Mate...');
+      setStatus(mateRushDeepStage ? 'Mate D18...' : 'Mate hunt...');
     } catch (e) {
       mainBusy = false;
       mateRushSearching = false;
-      scheduleMateRetry(350);
+      scheduleMateRetry(240);
     }
   }
 
   function stopMateRush(reasonStatus = 'Mate Rush Off') {
     clearTimeout(mateRetryTmr);
+    const wasActive = mateRushActive;
     mateRushActive = false;
     mateRushSearching = false;
+    mateRushDeepStage = false;
     mateRushTargetFen = '';
     CFG.mateRush = false;
     updateMateRushButton(false, 0);
     applyEloToEngine();
+    syncProfileUI();
     if (running) setStatus(reasonStatus);
+    if (wasActive && reasonStatus.toLowerCase().includes('checkmate')) {
+      showToast('Skakmat tercapai! Mate Rush selesai', 'mate', 3200);
+    }
   }
 
   function toggleMateRush() {
@@ -698,6 +889,8 @@
       return;
     }
     mateRushActive = true;
+    mateRushDeepStage = false;
+    mateRushTargetFen = '';
     CFG.mateRush = true;
     CFG.autoMove = true;
     const amEl = document.getElementById('cm-am');
@@ -709,14 +902,16 @@
       if (engEl) engEl.checked = true;
     }
 
-    showToast('Mate Rush aktif', 'rush', 2200);
+    syncEloUI(true);
+    showToast('Mate Rush aktif — mengejar skakmat', 'rush', 2200);
     setStatus('Mate Rush');
     updateMateRushButton(true, 0);
     lastBoardHash = '';
     bResult = null;
+    autoMovePending = false;
     const fen = getFen();
     if (fen && isMyTurn(fen)) askMateRush(fen);
-    else scheduleMateRetry(350);
+    else scheduleMateRetry(250);
   }
 
   function updateMateRushButton(active, mateIn) {
@@ -724,13 +919,13 @@
     if (!btn) return;
     if (active && mateIn > 0) {
       btn.textContent = `Mate Rush — M${mateIn} (Stop)`;
-      btn.style.background = 'rgba(239,68,68,.22)';
-      btn.style.borderColor = 'rgba(239,68,68,.55)';
+      btn.style.background = 'rgba(239,68,68,.2)';
+      btn.style.borderColor = 'rgba(239,68,68,.5)';
       btn.style.color = '#fca5a5';
     } else if (active) {
       btn.textContent = 'Mate Rush — Aktif (Stop)';
-      btn.style.background = 'rgba(239,68,68,.15)';
-      btn.style.borderColor = 'rgba(239,68,68,.42)';
+      btn.style.background = 'rgba(239,68,68,.14)';
+      btn.style.borderColor = 'rgba(239,68,68,.38)';
       btn.style.color = '#fca5a5';
     } else {
       btn.textContent = 'Mate Rush';
@@ -763,7 +958,7 @@
   function askBest(fen) {
     if (!fen || !running || !isMyTurn(fen)) return;
     if (isGameOverBoard(getBoard())) {
-      if (mateRushActive) stopMateRush('Checkmate');
+      if (mateRushActive) stopMateRush('Checkmate!');
       return;
     }
     if (mateRushActive) {
@@ -892,11 +1087,14 @@
     secBusy = true;
     secStartedAt = Date.now();
     const ep = getEffectiveEngineParams();
+    const enemyPv = mateRushActive ? 1 : Math.max(1, Math.min(4, ep.multiPV || 3));
+    const enemyDepth = mateRushActive ? 4 : Math.min(ep.depth, 7);
+    const enemyTime = mateRushActive ? 90 : 200;
     try {
       worker.postMessage('stop');
-      worker.postMessage(`setoption name MultiPV value ${Math.max(1, ep.multiPV)}`);
+      worker.postMessage(`setoption name MultiPV value ${enemyPv}`);
       worker.postMessage(`position fen ${oppFen}`);
-      worker.postMessage(`go depth ${Math.min(ep.depth, 7)} movetime 200`);
+      worker.postMessage(`go depth ${enemyDepth} movetime ${enemyTime}`);
       armEnemyWatchdog(eTok, rawFen);
     } catch (e) {
       secBusy = false;
@@ -999,12 +1197,58 @@
     return false;
   }
 
+  function countTacticalForkBonus(board, mv, turn) {
+    if (!board || !mv || mv.length < 4) return 0;
+    const mp = pieceAt(board, mv.slice(0, 2));
+    if (!mp || mp.color !== turn) return 0;
+    const tf = FILE_MAP[mv[2]], tr = parseInt(mv[3], 10);
+    if (!tf || !tr) return 0;
+    const t = mp.type;
+    const m = scanBoardPieces(board);
+    const targets = [];
+
+    const checkSq = (cf, cr) => {
+      const occ = m.get(`${cf}${cr}`);
+      if (occ && occ.color !== turn && occ.type !== 'p') {
+        targets.push(PIECE_VAL[occ.type] || 1);
+      }
+    };
+
+    if (t === 'n') {
+      for (const [df, dr] of [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]) {
+        const nf = tf + df, nr = tr + dr;
+        if (nf >= 1 && nf <= 8 && nr >= 1 && nr <= 8) checkSq(nf, nr);
+      }
+    } else if (t === 'b' || t === 'r' || t === 'q') {
+      const dirs = [];
+      if (t === 'b' || t === 'q') dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+      if (t === 'r' || t === 'q') dirs.push([1,0],[-1,0],[0,1],[0,-1]);
+      for (const [df, dr] of dirs) {
+        let cf = tf + df, cr = tr + dr;
+        while (cf >= 1 && cf <= 8 && cr >= 1 && cr <= 8) {
+          const occ = m.get(`${cf}${cr}`);
+          if (occ) {
+            if (occ.color !== turn && occ.type !== 'p') targets.push(PIECE_VAL[occ.type] || 1);
+            break;
+          }
+          cf += df; cr += dr;
+        }
+      }
+    }
+
+    if (targets.length >= 2) {
+      targets.sort((a, b) => b - a);
+      return Math.min(3.5, (targets[0] + targets[1]) * 0.25);
+    }
+    return 0;
+  }
+
   function scoreMove(cand, board, turn, eAtk, mAtk, fen) {
     let adj = cand.score;
     const elo = getActiveElo();
     const np = getActiveNodePreset();
-    if (!np && CFG.profile === 'stockfish' && !CFG.antiBlunder) return adj;
-    if (np && !np.antiBlunder) return adj;
+    if (!mateRushActive && !np && CFG.profile === 'stockfish' && !CFG.antiBlunder) return adj;
+    if (!mateRushActive && np && !np.antiBlunder) return adj;
     const mv = cand.move;
     if (!mv || mv.length < 4) return adj;
 
@@ -1027,34 +1271,66 @@
       }
     }
 
+    if (Array.isArray(lastEnemyMoves) && lastEnemyMoves.length) {
+      const topOpp = lastEnemyMoves[0];
+      if (topOpp && topOpp.isMate && topOpp.mateIn < 0) {
+        if (!givesCheck(board, mv, turn)) adj -= 3.2 * eloScale;
+      }
+      const oppTargets = new Set(lastEnemyMoves.map(x => x.move && x.move.slice(2, 4)).filter(Boolean));
+      if (oppTargets.has(from) && !oppTargets.has(to) && !eAtk.has(to)) {
+        adj += pv * 0.65 * eloScale;
+      }
+    }
+
     if (tp && tp.color !== turn) {
       const tv = PIECE_VAL[tp.type] || 1;
       adj += Math.min(4.0, tv * 0.55 * eloScale);
       if (!eAtk.has(to)) adj += tv * 0.75 * eloScale;
     }
 
+    const forkBonus = countTacticalForkBonus(board, mv, turn);
+    if (forkBonus > 0) adj += forkBonus * eloScale;
+
     if ((isFull || elo >= 1900) && opensKingShield(mv, board, turn)) {
       adj -= isFull ? 1.85 : 0.9;
     }
 
     const eK = kingInfo(board, turn === 'w' ? 'b' : 'w');
+    const myK = kingInfo(board, turn);
     const chk = givesCheck(board, mv, turn);
     const tf = FILE_MAP[to[0]], tr = parseInt(to[1], 10);
     if (eK && tf && tr) {
       const dist = Math.abs(tf - eK.f) + Math.abs(tr - eK.r);
-      const aggBoost = CFG.nodePreset === 'fastgambit' ? 1.65 : 1.25;
+      const aggBoost = (mateRushActive || CFG.nodePreset === 'fastgambit') ? 2.1 : 1.25;
       if (dist <= 2) adj += aggBoost * eloScale;
-      else if (dist <= 4) adj += 0.5 * eloScale;
+      else if (dist <= 4) adj += 0.65 * eloScale;
+    }
+
+    if (isFull && eK && myK && cand.score > 4.5 && !cand.isMate && mp && mp.type === 'k') {
+      const curKingDist = Math.abs(myK.f - eK.f) + Math.abs(myK.r - eK.r);
+      const nextKingDist = Math.abs(tf - eK.f) + Math.abs(tr - eK.r);
+      if (nextKingDist < curKingDist) adj += 1.0;
+      if (eK.onEdge || eK.inCorner) {
+        const edgeDist = Math.abs(tf - eK.f) + Math.abs(tr - eK.r);
+        if (edgeDist === 1 && !chk) adj -= 1.4;
+      }
+    }
+
+    if ((isFull || CFG.nodePreset === 'fastgambit') && !tp && !chk && forkBonus === 0) {
+      const m = scanBoardPieces(board);
+      if (m.size >= 28 && mp && mp.type === 'p' && (tf === 4 || tf === 5)) {
+        adj += (Math.random() - 0.5) * 0.25;
+      }
     }
 
     if (cand.isMate && cand.mateIn > 0) {
-      adj += (isFull ? 50 : 38) - Math.min(cand.mateIn, 10);
+      adj += (isFull ? 60 : 38) - Math.min(cand.mateIn, 12);
     } else if (eK && (eK.onEdge || eK.inCorner)) {
       const fk = (fen || '').split(' ').slice(0, 2).join(' ');
       const prev = recentChecks.get(fk);
       if (chk) {
-        if (prev === mv || (!cand.isMate && adj < 4.5)) adj -= 2.6;
-        else adj += 0.6;
+        if (prev === mv || (!cand.isMate && adj < 4.5)) adj -= 2.2;
+        else adj += 0.85;
       }
     }
 
@@ -1258,6 +1534,73 @@
   function myColor() { return isFlipped() ? 'b' : 'w'; }
   function oppColor() { return myColor() === 'w' ? 'b' : 'w'; }
 
+  function updateBoardHistoryFlags(boardPart, curMap) {
+    if (!boardPart) return;
+    if (boardPart === prevBoardPart) return;
+
+    if (boardPart.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) {
+      castlingRights = { wk: true, wq: true, bk: true, bq: true };
+      enPassantSq = '-';
+    }
+
+    enPassantSq = '-';
+    if (prevBoardMap && prevBoardMap.size) {
+      let departed = null, arrived = null;
+      prevBoardMap.forEach((pv, k) => {
+        const cv = curMap.get(k);
+        if (!cv || cv.color !== pv.color || cv.type !== pv.type) {
+          departed = { key: k, color: pv.color, type: pv.type };
+        }
+      });
+      curMap.forEach((cv, k) => {
+        const pv = prevBoardMap.get(k);
+        if (!pv || pv.color !== cv.color || pv.type !== cv.type) {
+          arrived = { key: k, color: cv.color, type: cv.type };
+        }
+      });
+
+      if (departed && arrived) {
+        const df = parseInt(departed.key[0], 10), dr = parseInt(departed.key[1], 10);
+        const af = parseInt(arrived.key[0], 10), ar = parseInt(arrived.key[1], 10);
+        if (departed.type === 'k') {
+          if (departed.color === 'w') { castlingRights.wk = false; castlingRights.wq = false; }
+          else { castlingRights.bk = false; castlingRights.bq = false; }
+        } else if (departed.type === 'r') {
+          if (departed.key === '81') castlingRights.wk = false;
+          if (departed.key === '11') castlingRights.wq = false;
+          if (departed.key === '88') castlingRights.bk = false;
+          if (departed.key === '18') castlingRights.bq = false;
+        } else if (departed.type === 'p' && df === af && Math.abs(ar - dr) === 2) {
+          const epRank = (dr + ar) / 2;
+          enPassantSq = `${FILES[af - 1]}${epRank}`;
+        }
+      }
+    }
+
+    const wkPiece = curMap.get('51');
+    if (!wkPiece || wkPiece.color !== 'w' || wkPiece.type !== 'k') { castlingRights.wk = false; castlingRights.wq = false; }
+    const bkPiece = curMap.get('58');
+    if (!bkPiece || bkPiece.color !== 'b' || bkPiece.type !== 'k') { castlingRights.bk = false; castlingRights.bq = false; }
+    const wrk = curMap.get('81');
+    if (!wrk || wrk.color !== 'w' || wrk.type !== 'r') castlingRights.wk = false;
+    const wrq = curMap.get('11');
+    if (!wrq || wrq.color !== 'w' || wrq.type !== 'r') castlingRights.wq = false;
+    const brk = curMap.get('88');
+    if (!brk || brk.color !== 'b' || brk.type !== 'r') castlingRights.bk = false;
+    const brq = curMap.get('18');
+    if (!brq || brq.color !== 'b' || brq.type !== 'r') castlingRights.bq = false;
+
+    const snap = new Map();
+    curMap.forEach((v, k) => snap.set(k, { color: v.color, type: v.type }));
+    prevBoardMap = snap;
+    prevBoardPart = boardPart;
+  }
+
+  function getCastlingFenStr() {
+    const s = (castlingRights.wk ? 'K' : '') + (castlingRights.wq ? 'Q' : '') + (castlingRights.bk ? 'k' : '') + (castlingRights.bq ? 'q' : '');
+    return s || '-';
+  }
+
   function getStableTurn(boardFen) {
     if (!boardFen) return myColor();
     const mine = myColor(), opp = oppColor();
@@ -1300,7 +1643,8 @@
       }
       if (emptyRun > 0) boardPart += String(emptyRun);
     }
-    return `${boardPart} ${getStableTurn(boardPart)} - - 0 1`;
+    updateBoardHistoryFlags(boardPart, m);
+    return `${boardPart} ${getStableTurn(boardPart)} ${getCastlingFenStr()} ${enPassantSq} 0 1`;
   }
 
   function getFen() {
@@ -1319,7 +1663,7 @@
     st.textContent = `
       .cm-hl-layer{position:absolute;pointer-events:none;overflow:visible}
       .cm-hl-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;will-change:transform}
-      .cm-hl-pct{position:absolute;transform:translate(-50%,-100%);background:#1e242d;color:#f1f5f9;border:1px solid rgba(255,255,255,.16);border-radius:5px;padding:1px 6px;font:700 10.5px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;white-space:nowrap}
+      .cm-hl-pct{position:absolute;transform:translate(-50%,-100%);background:#1c1d22;color:#f1f5f9;border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:1px 6px;font:700 10.5px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;white-space:nowrap}
     `;
     (document.head || document.documentElement).appendChild(st);
   }
@@ -1430,7 +1774,7 @@
       ? lastEnemyMoves.slice(0, Math.max(1, Math.min(5, CFG.multiPV || 3)))
       : [];
 
-    const sig = `${ctx.W}x${ctx.H}|${isFlipped()}|${mineTurn}|${bestMv}|${bestPct}|${bestColor}|${enemyList.map(e => e.move).join(',')}`;
+    const sig = `${ctx.W}x${ctx.H}|${ctx.left},${ctx.top}|${isFlipped()}|${mineTurn}|${bestMv}|${bestPct}|${bestColor}|${enemyList.map(e => e.move).join(',')}`;
     if (sig === lastOverlaySig) return;
     lastOverlaySig = sig;
 
@@ -1473,7 +1817,7 @@
 
   function scheduleBestArrowAppear(mv, targetBoardHash, info) {
     clearTimeout(bestAppearTmr);
-    const delayMs = mateRushActive ? 90 : getActiveNodePreset() ? 80 : CFG.profile === 'full' ? 120 : ARROW_APPEAR_DELAY;
+    const delayMs = mateRushActive ? 50 : getActiveNodePreset() ? 80 : CFG.profile === 'full' ? 120 : ARROW_APPEAR_DELAY;
     bestAppearTmr = setTimeout(() => {
       if (!running) return;
       const curFen = getFen();
@@ -1525,9 +1869,10 @@
 
     scheduleBestArrowAppear(mv, bHash, info);
     const sc = info ? (info.isMate ? `M${info.mateIn}` : (info.score >= 0 ? '+' : '') + info.score.toFixed(2)) : '+0.00';
+    updateTelemetryMeta(info && info.depth ? info.depth : getEffectiveEngineParams().depth, info.winPct);
     updatePillEval(mv, info ? info.score : 0, info ? info.isMate : false, info ? info.mateIn : 0);
     setStatus(`${formatMoveLabel(mv)} ${sc} (${info.winPct}%)`);
-    if (CFG.autoMove || mateRushActive) scheduleAutoMove(mv, fen, '');
+    if (CFG.autoMove || mateRushActive) scheduleAutoMove(mv, fen, '', info);
   }
 
   function handleEnemy(lines, tok, fenSnap) {
@@ -1592,15 +1937,28 @@
     };
   }
 
+  function clearPromoTimers() {
+    while (promoTimers.length) clearTimeout(promoTimers.pop());
+  }
+
   function execMove(mv, isRetry = false) {
-    const curFenNow = getFen();
+    const board = getBoard();
+    if (!board || isGameOverBoard(board)) {
+      autoMovePending = false;
+      if (mateRushActive) stopMateRush('Checkmate!');
+      return;
+    }
+    if (isPieceDragging(board)) {
+      autoMovePending = false;
+      return;
+    }
+    const curFenNow = fenFromDom(board);
     if (!curFenNow || !isMyTurn(curFenNow)) {
       autoMovePending = false;
       return;
     }
     const beforeBoardHash = getBoardPart(curFenNow);
-    const board = getBoard();
-    if (!board || !mv || mv.length < 4) {
+    if (!mv || mv.length < 4) {
       autoMovePending = false;
       return;
     }
@@ -1618,7 +1976,7 @@
 
     const np = getActiveNodePreset();
     const p = mateRushActive
-      ? { hop: 55, jitter: 10, jScale: 0.02 }
+      ? { hop: 35, jitter: 5, jScale: 0.01 }
       : np
         ? { hop: np.hop, jitter: np.jitter, jScale: np.jScale }
         : CFG.profile === 'full'
@@ -1628,25 +1986,32 @@
     const fl = isFlipped();
     const fromPt = computeSquareCenter(rect, fc, fr, fl, p, !isRetry);
     const toPtCoord = computeSquareCenter(rect, tc, tr, fl, p, !isRetry);
-    const hop = Math.max(25, p.hop + Math.random() * p.jitter);
+    const hop = Math.max(20, p.hop + Math.random() * p.jitter);
 
     tapPoint(board, fromPt.x, fromPt.y, 11);
     clearTimeout(moveTmr);
     moveTmr = setTimeout(() => {
       try {
-        const curBoard = getBoard(), fCheck = getFen();
-        if (!curBoard || !fCheck || !isMyTurn(fCheck)) {
+        const curBoard = getBoard(), fCheck = curBoard ? fenFromDom(curBoard) : null;
+        if (!curBoard || isGameOverBoard(curBoard) || isPieceDragging(curBoard) || !fCheck || !isMyTurn(fCheck)) {
           autoMovePending = false;
+          if (mateRushActive && isGameOverBoard(curBoard)) stopMateRush('Checkmate!');
           return;
         }
         tapPoint(curBoard, toPtCoord.x, toPtCoord.y, 12);
-        setTimeout(() => handlePromo(mv[4] || 'q'), mateRushActive ? 60 : np ? 90 : 190);
+        schedulePromoAttempts(mv[4] || 'q');
 
         clearTimeout(retryTmr);
         retryTmr = setTimeout(() => {
           try {
-            const afterFen = getFen(), afterBoardHash = getBoardPart(afterFen);
-            if (running && (CFG.autoMove || mateRushActive) && isMyTurn(afterFen) && afterBoardHash === beforeBoardHash && !isRetry) {
+            const bAfter = getBoard();
+            if (!bAfter) return;
+            if (isGameOverBoard(bAfter)) {
+              if (mateRushActive) stopMateRush('Checkmate!');
+              return;
+            }
+            const afterFen = fenFromDom(bAfter), afterBoardHash = getBoardPart(afterFen);
+            if (running && (CFG.autoMove || mateRushActive) && isMyTurn(afterFen) && afterBoardHash === beforeBoardHash && !isRetry && !isPieceDragging(bAfter)) {
               execMove(mv, true);
               return;
             }
@@ -1656,44 +2021,102 @@
               lockedTurn = oppColor();
               bResult = null;
               lastOverlaySig = '';
-              if (mateRushActive) scheduleMateRetry(350);
+              if (mateRushActive) scheduleMateRetry(180);
             }
           } finally {
             autoMovePending = false;
           }
-        }, 200);
+        }, 180);
       } catch (e) {
         autoMovePending = false;
       }
     }, hop);
   }
 
-  function handlePromo(promoChar) {
+  function stepNow() {
+    if (!running) {
+      startLoop();
+      const engEl = document.getElementById('cm-eng');
+      if (engEl) engEl.checked = true;
+    }
+    const b = getBoard();
+    if (!b || isGameOverBoard(b) || isPieceDragging(b)) return;
+    const fen = fenFromDom(b);
+    if (!fen || !isMyTurn(fen)) {
+      showToast('Bukan giliranmu', 'info', 1500);
+      return;
+    }
+    const mv = (bResult && getBoardPart(bResult.fen) === getBoardPart(fen) && bResult.mv)
+      ? bResult.mv
+      : fallbackMove(fen);
+    if (!mv) return;
+    clearTimeout(moveTmr);
+    clearTimeout(retryTmr);
+    autoMovePending = true;
+    lastExec = Date.now();
+    execMove(mv, false);
+    setStatus(`${formatMoveLabel(mv)} (Step)`);
+  }
+
+  function tryClickPromo(promoChar) {
     const ch = (promoChar || 'q').toLowerCase();
     const board = getBoard();
     const roots = [document];
     if (board && board.shadowRoot) roots.push(board.shadowRoot);
-    const selectors = [`.promotion-piece.w${ch}`, `.promotion-piece.b${ch}`, `[data-piece="${ch}"]`, `[data-piece="${ch.toUpperCase()}"]`, '.promotion-piece'];
+    const selectors = [
+      `.promotion-piece.w${ch}`,
+      `.promotion-piece.b${ch}`,
+      `[data-piece="${ch}"]`,
+      `[data-piece="${ch.toUpperCase()}"]`,
+      '.promotion-piece',
+    ];
     for (const root of roots) {
       for (const sel of selectors) {
         try {
           const el = root.querySelector(sel);
-          if (el) { el.click(); return; }
+          if (el && el.offsetParent !== null) {
+            el.click();
+            return true;
+          }
         } catch (e) {}
       }
     }
+    return false;
   }
 
-  function scheduleAutoMove(mv, fen, tag) {
+  function schedulePromoAttempts(promoChar) {
+    clearPromoTimers();
+    const delays = mateRushActive ? [35, 100, 190] : [90, 210, 360];
+    delays.forEach(d => {
+      const t = setTimeout(() => { tryClickPromo(promoChar); }, d);
+      promoTimers.push(t);
+    });
+  }
+
+  function scheduleAutoMove(mv, fen, tag, info = null) {
     if ((!CFG.autoMove && !mateRushActive) || !running || !mv || !fen || !isMyTurn(fen)) return;
+    if (isGameOverBoard(getBoard())) {
+      if (mateRushActive) stopMateRush('Checkmate!');
+      return;
+    }
     const bHash = getBoardPart(fen);
     if (!bHash || autoMovePending || lastMovedBoard === bHash) return;
     autoMovePending = true;
-    const delay = safeDelay();
+    const delay = safeDelay(info);
     clearTimeout(moveTmr);
     moveTmr = setTimeout(() => {
       try {
-        const cf = getFen();
+        const bNow = getBoard();
+        if (!bNow || isGameOverBoard(bNow)) {
+          autoMovePending = false;
+          if (mateRushActive) stopMateRush('Checkmate!');
+          return;
+        }
+        if (isPieceDragging(bNow)) {
+          autoMovePending = false;
+          return;
+        }
+        const cf = fenFromDom(bNow);
         if ((!CFG.autoMove && !mateRushActive) || !running || !cf || !isMyTurn(cf) || getBoardPart(cf) !== bHash) {
           autoMovePending = false;
           setStatus('Cancel');
@@ -1726,11 +2149,12 @@
       }
 
       if (isGameOverBoard(board)) {
-        if (mateRushActive) stopMateRush('Checkmate');
+        if (mateRushActive) stopMateRush('Checkmate!');
+        setStatus('Game Over');
         return;
       }
 
-      if (mainBusy && Date.now() - mainStartedAt > 1800) {
+      if (mainBusy && Date.now() - mainStartedAt > 1600) {
         mainBusy = false;
         mateRushSearching = false;
       }
@@ -1747,11 +2171,13 @@
         clearTimeout(moveTmr);
         clearTimeout(retryTmr);
         clearTimeout(bestAppearTmr);
+        clearPromoTimers();
         autoMovePending = false;
         bResult = null;
         renderOverlays();
         const pred = lastEnemyMoves[0] ? `${formatMoveLabel(lastEnemyMoves[0].move)} · Opp` : 'Opp turn';
         setStatus(pred);
+        if (mateRushActive) scheduleMateRetry(220);
         return;
       }
 
@@ -1764,7 +2190,7 @@
       if (bHash === lastBoardHash) {
         const hasBest = syncArrowsNow(fen);
         if ((CFG.autoMove || mateRushActive) && !autoMovePending && lastMovedBoard !== bHash && bResult && getBoardPart(bResult.fen) === bHash) {
-          scheduleAutoMove(bResult.mv, fen, '');
+          scheduleAutoMove(bResult.mv, fen, '', bResult.info);
         } else if (!hasBest && !mainBusy) {
           bResult = null;
           setStatus(`d${getEffectiveEngineParams().depth} · ${getActiveElo()}`);
@@ -1783,7 +2209,7 @@
   }
 
   function getLoopMs() {
-    if (mateRushActive) return 240;
+    if (mateRushActive) return 150;
     const np = getActiveNodePreset();
     if (np && (CFG.nodePreset === 'godmode' || CFG.nodePreset === 'hacker' || CFG.nodePreset === 'fastgambit')) return 180;
     if (CFG.profile === 'full') return 280;
@@ -1807,13 +2233,14 @@
     mainBusy = false;
     secBusy = false;
     mateRushSearching = false;
+    mateRushDeepStage = false;
     prevBestScoreForUs = null;
     atkCacheKey = '';
     tick();
     loopIv = setInterval(tick, getLoopMs());
     setStatus('Active');
     const pBtn = document.getElementById('cm-pill-pause');
-    if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+    if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="3.6" height="14" rx="1"/><rect x="14.4" y="5" width="3.6" height="14" rx="1"/></svg>';
     const d = document.getElementById('cm-pill-dot');
     if (d) d.classList.add('on');
   }
@@ -1828,9 +2255,11 @@
     clearTimeout(enemyWatchdog);
     clearTimeout(bestAppearTmr);
     clearTimeout(mateRetryTmr);
+    clearPromoTimers();
     autoMovePending = false;
     mateRushActive = false;
     mateRushSearching = false;
+    mateRushDeepStage = false;
     mateRushTargetFen = '';
     CFG.mateRush = false;
     mainBusy = false;
@@ -1849,8 +2278,9 @@
     if (engSec) { try { engSec.postMessage('stop'); } catch (e) {} }
     setStatus('Paused');
     updateMateRushButton(false, 0);
+    syncProfileUI();
     const pBtn = document.getElementById('cm-pill-pause');
-    if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
+    if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="7,5 19,12 7,19"/></svg>';
     const d = document.getElementById('cm-pill-dot');
     if (d) d.classList.remove('on');
   }
@@ -1860,7 +2290,7 @@
     const evalEl = document.getElementById('cm-eval');
     const scStr = isMate ? `M${mateIn}` : score > 900 ? 'M#' : score < -900 ? '-M#' : (score >= 0 ? '+' : '') + score.toFixed(2);
     const mvStr = formatMoveLabel(mv);
-    if (pillText) pillText.textContent = `${mvStr} ${scStr}`;
+    if (pillText) pillText.textContent = mvStr === '—' ? scStr : `${mvStr} ${scStr}`;
     if (evalEl) {
       evalEl.textContent = scStr;
       evalEl.style.color = score > 0.3 ? '#60a5fa' : score < -0.3 ? '#94a3b8' : '#e2e8f0';
@@ -1895,6 +2325,28 @@
     }
   }
 
+  function resetFloatingPositions() {
+    const pill = document.getElementById('cm-pill');
+    const panel = document.getElementById('cm-panel');
+    savedUiPos = { pill: null, panel: null };
+    if (pill) {
+      pill.style.left = '50%';
+      pill.style.top = '14px';
+      pill.style.right = 'auto';
+      pill.style.bottom = 'auto';
+      pill.style.transform = 'translateX(-50%)';
+    }
+    if (panel) {
+      panel.style.left = '50%';
+      panel.style.top = '64px';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+      panel.style.transform = panel.classList.contains('on') ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(-6px)';
+    }
+    saveState();
+    showToast('Posisi UI di-reset', 'info', 1500);
+  }
+
   function syncEloUI(commitInput = true) {
     CFG.elo = clampElo(CFG.elo);
     const np = getActiveNodePreset();
@@ -1910,11 +2362,15 @@
     if (eloInput && commitInput) eloInput.value = String(activeElo);
     if (eloInput) eloInput.disabled = locked;
     if (eloTier) {
-      eloTier.textContent = np
-        ? `${activeElo} · Node ${np.label}`
-        : (CFG.profile === 'full' || mateRushActive)
-          ? '3600 · Locked Full'
-          : `${activeElo} · ${getEloTierLabel(activeElo)}`;
+      if (mateRushActive) {
+        eloTier.textContent = np ? `3600 · Mate Rush + ${np.label}` : '3600 · Mate Rush';
+      } else if (np) {
+        eloTier.textContent = `${activeElo} · Node ${np.label}`;
+      } else if (CFG.profile === 'full') {
+        eloTier.textContent = '3600 · Locked Full';
+      } else {
+        eloTier.textContent = `${activeElo} · ${getEloTierLabel(activeElo)}`;
+      }
     }
     if (eloBox) eloBox.style.opacity = locked ? '0.6' : '1';
   }
@@ -1925,7 +2381,12 @@
     });
     const st = document.getElementById('cm-node-active-lbl');
     const np = getActiveNodePreset();
-    if (st) st.textContent = np ? `${np.label} (${np.elo} Elo · d${np.depth})` : 'Off (Standard Mode)';
+    if (st) {
+      if (np && mateRushActive) st.textContent = `${np.label} (Saved · Mate Rush 3600)`;
+      else if (np) st.textContent = `${np.label} (${np.elo} Elo · d${np.depth})`;
+      else if (mateRushActive) st.textContent = 'Off (Mate Rush 3600)';
+      else st.textContent = 'Off (Standard Mode)';
+    }
   }
 
   function syncProfileUI() {
@@ -1952,6 +2413,7 @@
     CFG.profile = key;
     CFG.nodePreset = null;
     if (key === 'full') CFG.antiBlunder = true;
+    saveState();
     syncProfileUI();
     applyEloToEngine();
     if (running) {
@@ -1966,6 +2428,7 @@
   function applyNodePreset(key) {
     if (!key || !NODE_PRESETS[key]) {
       CFG.nodePreset = null;
+      saveState();
       syncProfileUI();
       applyEloToEngine();
       showToast('Node preset dilepas', 'info', 1600);
@@ -1975,6 +2438,7 @@
       CFG.antiBlunder = Boolean(np.antiBlunder);
       const abEl = document.getElementById('cm-ab');
       if (abEl) abEl.checked = CFG.antiBlunder;
+      saveState();
       syncProfileUI();
       applyEloToEngine();
       showToast(`Node: ${np.label} (${np.elo} Elo)`, 'best', 1800);
@@ -2002,11 +2466,13 @@
     }
     const ri = document.getElementById('cm-ri');
     if (ri) {
-      ri.textContent = np
-        ? `Node ${np.label}: ${np.delayMin}–${np.delayMax}ms`
-        : CFG.profile === 'full'
-          ? `Full: ${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms`
-          : `${CFG.delayMin}–${CFG.delayMax}ms`;
+      ri.textContent = mateRushActive
+        ? 'Mate Rush: 90–245ms'
+        : np
+          ? `Node ${np.label}: ${np.delayMin}–${np.delayMax}ms`
+          : CFG.profile === 'full'
+            ? `Full: ${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms`
+            : `${CFG.delayMin}–${CFG.delayMax}ms`;
     }
   }
 
@@ -2016,11 +2482,13 @@
     const np = getActiveNodePreset();
     const pi = document.getElementById('cm-pi');
     if (pi) {
-      pi.textContent = np
-        ? `Node ${np.label} (${np.delayMin}–${np.delayMax}ms)`
-        : CFG.profile === 'full'
-          ? `Full (${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms)`
-          : `${p.min}–${p.max}ms`;
+      pi.textContent = mateRushActive
+        ? 'Mate Rush (90–245ms)'
+        : np
+          ? `Node ${np.label} (${np.delayMin}–${np.delayMax}ms)`
+          : CFG.profile === 'full'
+            ? `Full (${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms)`
+            : `${p.min}–${p.max}ms`;
     }
   }
 
@@ -2032,6 +2500,7 @@
     CFG.delayMin = p.min;
     CFG.delayMax = p.max;
     clampDelay();
+    saveState();
     syncNodeUI();
     syncDelays();
     syncPace();
@@ -2041,14 +2510,20 @@
     const el = document.getElementById(id);
     if (!el) return;
     el.checked = CFG[key];
-    el.onchange = e => { CFG[key] = e.target.checked; if (onChange) onChange(e.target.checked); };
+    el.onchange = e => { CFG[key] = e.target.checked; saveState(); if (onChange) onChange(e.target.checked); };
   }
 
   function sl(id, lbId, suf, key, onChange) {
     const el = document.getElementById(id), lb = document.getElementById(lbId);
     if (!el) return;
     el.value = String(CFG[key]);
-    el.oninput = e => { CFG[key] = parseInt(e.target.value, 10); if (lb) lb.textContent = CFG[key] + suf; if (onChange) onChange(); };
+    el.oninput = e => { CFG[key] = parseInt(e.target.value, 10); if (lb) lb.textContent = CFG[key] + suf; saveState(); if (onChange) onChange(); };
+  }
+
+  const boundWindowListeners = [];
+  function addWinListener(type, fn, opts) {
+    window.addEventListener(type, fn, opts);
+    boundWindowListeners.push([type, fn, opts]);
   }
 
   function makeDraggable(el, handle) {
@@ -2075,14 +2550,21 @@
       if (!dragging) return;
       dragging = false;
       clampFloatingToViewport(el);
+      saveState();
     };
     handle.addEventListener('mousedown', onDown);
     handle.addEventListener('touchstart', onDown, { passive: true });
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('touchmove', onMove, { passive: true });
-    window.addEventListener('mouseup', onUp);
-    window.addEventListener('touchend', onUp);
-    window.addEventListener('resize', () => clampFloatingToViewport(el));
+    addWinListener('mousemove', onMove);
+    addWinListener('touchmove', onMove, { passive: true });
+    addWinListener('mouseup', onUp);
+    addWinListener('touchend', onUp);
+    addWinListener('resize', () => {
+      clampFloatingToViewport(el);
+      if (running) { lastOverlaySig = ''; renderOverlays(); }
+    });
+    addWinListener('scroll', () => {
+      if (running) { lastOverlaySig = ''; renderOverlays(); }
+    }, { passive: true });
   }
 
   function buildUI() {
@@ -2092,96 +2574,99 @@
       const S = document.createElement('style');
       S.id = 'cm-style';
       S.textContent = `
-        :root{--cm-bg:#141519;--cm-surf:#1b1c22;--cm-surf2:#24262e;--cm-border:rgba(255,255,255,.08);--cm-border2:rgba(255,255,255,.15);--cm-acc:#3b82f6;--cm-acc-dim:rgba(59,130,246,.16);--cm-tx:#f1f5f9;--cm-tx2:#94a3b8;--cm-tx3:#64748b;--cm-r:10px;--cm-rs:7px}
-        #cm-pill{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 8px;background:#18191e;border:1px solid rgba(255,255,255,.14);border-radius:999px;box-shadow:0 8px 20px rgba(0,0,0,.45);font:600 13px/1 system-ui,-apple-system,sans-serif;color:var(--cm-tx);user-select:none;max-width:calc(100vw - 12px);box-sizing:border-box}
-        #cm-pill.mini{padding:0 9px;gap:6px;height:34px}
+        :root{--cm-bg:#141519;--cm-surf:#1a1b20;--cm-surf2:#23252c;--cm-border:rgba(255,255,255,.08);--cm-border2:rgba(255,255,255,.15);--cm-acc:#3b82f6;--cm-acc-dim:rgba(59,130,246,.16);--cm-tx:#f1f5f9;--cm-tx2:#94a3b8;--cm-tx3:#64748b;--cm-r:10px;--cm-rs:7px}
+        #cm-pill{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:inline-flex;align-items:center;gap:12px;height:44px;padding:0 14px 0 11px;background:#1a1b20;border:1px solid rgba(255,255,255,.12);border-radius:999px;box-shadow:0 10px 24px rgba(0,0,0,.52);font:600 13.5px/1 system-ui,-apple-system,sans-serif;color:#f8fafc;user-select:none;max-width:calc(100vw - 14px);box-sizing:border-box}
+        #cm-pill.mini{padding:0 10px;gap:7px;height:36px}
         #cm-pill.mini .cm-pill-collapse{display:none}
-        .cm-pill-grip{display:inline-flex;align-items:center;justify-content:center;width:14px;height:22px;color:#cbd5e1;cursor:grab;flex-shrink:0}
-        .cm-pill-grip svg{width:13px;height:13px}
-        #cm-pill-text{font-size:12.5px;font-weight:700;letter-spacing:-.01em;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:125px}
-        .cm-pill-collapse{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
-        .cm-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#e2e8f0;cursor:pointer;padding:0;flex-shrink:0}
-        .cm-pill-btn:hover{background:rgba(255,255,255,.12)}
-        .cm-pill-btn svg{width:14px;height:14px}
-        #cm-pill-dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex-shrink:0}
-        #cm-pill-dot.on{background:#3b82f6}
-        #cm-panel{position:fixed;top:62px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483646;width:min(308px,calc(100vw - 16px));background:var(--cm-bg);border:1px solid var(--cm-border2);border-radius:12px;box-shadow:0 16px 36px rgba(0,0,0,.6);font:12px/1.5 system-ui,-apple-system,sans-serif;color:var(--cm-tx);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;overflow:hidden;box-sizing:border-box}
+        .cm-pill-grip{display:inline-flex;align-items:center;justify-content:center;width:14px;height:24px;color:#d4d8e0;cursor:grab;flex-shrink:0}
+        .cm-pill-grip svg{width:14px;height:14px}
+        #cm-pill-text{font-size:13.5px;font-weight:650;letter-spacing:-.01em;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:145px;cursor:pointer}
+        .cm-pill-collapse{display:inline-flex;align-items:center;gap:10px;flex-shrink:0}
+        .cm-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:transparent;border:none;color:#f1f5f9;cursor:pointer;padding:0;flex-shrink:0;transition:background .14s ease}
+        .cm-pill-btn:hover{background:rgba(255,255,255,.09)}
+        .cm-pill-btn svg{width:16px;height:16px}
+        #cm-pill-dot{width:9px;height:9px;border-radius:50%;background:#e2e8f0;flex-shrink:0;transition:background .16s ease,box-shadow .16s ease}
+        #cm-pill-dot.on{background:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.22)}
+        #cm-panel{position:fixed;top:66px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483646;width:min(312px,calc(100vw - 16px));background:#141519;border:1px solid rgba(255,255,255,.13);border-radius:16px;box-shadow:0 18px 40px rgba(0,0,0,.65);font:12px/1.5 system-ui,-apple-system,sans-serif;color:var(--cm-tx);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;overflow:hidden;box-sizing:border-box}
         #cm-panel.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
-        .cm-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--cm-border);background:var(--cm-surf)}
+        .cm-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--cm-border);background:#1a1b20}
         .cm-brand{display:flex;align-items:center;gap:6px}
         .cm-brand-name{font-size:13px;font-weight:700;color:var(--cm-tx)}
-        .cm-badge{font-size:8.5px;font-weight:700;color:#60a5fa;background:var(--cm-acc-dim);border:1px solid rgba(59,130,246,.3);padding:1px 5px;border-radius:4px}
-        .cm-tele{display:grid;grid-template-columns:76px 1fr;border-bottom:1px solid var(--cm-border)}
-        .cm-tele-cell{padding:8px 12px}
+        .cm-badge{font-size:8.5px;font-weight:700;color:#93c5fd;background:rgba(59,130,246,.14);border:1px solid rgba(59,130,246,.28);padding:1px 6px;border-radius:999px}
+        .cm-tele{display:grid;grid-template-columns:64px 66px 1fr;border-bottom:1px solid var(--cm-border);background:#16171c}
+        .cm-tele-cell{padding:7px 9px}
         .cm-tele-cell+.cm-tele-cell{border-left:1px solid var(--cm-border)}
-        .cm-tele-lbl{font-size:9px;font-weight:600;color:var(--cm-tx3);text-transform:uppercase;display:block;margin-bottom:2px}
-        #cm-eval{font-size:13px;font-weight:700;color:var(--cm-tx2)}
-        #cm-statusbar{font-size:10.5px;color:var(--cm-tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-        #cm-mate-rush-btn{display:flex;align-items:center;justify-content:center;gap:7px;width:calc(100% - 28px);margin:10px 14px 2px;padding:8px 12px;background:rgba(239,68,68,.09);border:1px solid rgba(239,68,68,.25);border-radius:var(--cm-r);color:#fca5a5;font-size:11.5px;font-weight:650;cursor:pointer}
-        .cm-body{display:flex;min-height:0}
-        .cm-nav{width:70px;flex-shrink:0;background:var(--cm-surf);border-right:1px solid var(--cm-border);padding:8px 0;display:flex;flex-direction:column;gap:2px}
-        .cm-nb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px;margin:0 5px;border-radius:var(--cm-rs);color:var(--cm-tx3);font-size:9.5px;font-weight:600;cursor:pointer;border:none;background:transparent}
+        .cm-tele-lbl{font-size:8.5px;font-weight:600;color:var(--cm-tx3);text-transform:uppercase;display:block;margin-bottom:2px}
+        #cm-eval,#cm-meta-win,#cm-meta-depth{font-size:11.5px;font-weight:700;color:var(--cm-tx2)}
+        #cm-statusbar{font-size:10px;color:var(--cm-tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+        .cm-top-actions{display:grid;grid-template-columns:1fr 76px;gap:6px;margin:10px 14px 2px}
+        #cm-mate-rush-btn{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding:8px 10px;background:rgba(239,68,68,.09);border:1px solid rgba(239,68,68,.24);border-radius:999px;color:#fca5a5;font-size:11.5px;font-weight:650;cursor:pointer}
+        #cm-step-now-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:8px 8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:999px;color:#f1f5f9;font-size:11px;font-weight:650;cursor:pointer}
+        #cm-step-now-btn:hover{background:rgba(255,255,255,.1)}
+        .cm-body{display:flex;min-height:0;margin-top:6px}
+        .cm-nav{width:68px;flex-shrink:0;background:#18191e;border-right:1px solid var(--cm-border);padding:8px 0;display:flex;flex-direction:column;gap:3px}
+        .cm-nb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px;margin:0 6px;border-radius:10px;color:var(--cm-tx3);font-size:9.5px;font-weight:600;cursor:pointer;border:none;background:transparent}
         .cm-nb svg{width:15px;height:15px}
-        .cm-nb.on{color:#60a5fa;background:var(--cm-acc-dim)}
+        .cm-nb.on{color:#f8fafc;background:rgba(255,255,255,.08)}
         .cm-content{flex:1;min-width:0;max-height:370px;overflow-y:auto;scrollbar-width:none}
         .cm-content::-webkit-scrollbar{display:none}
         .cm-pane{display:none;padding:12px 13px 14px}
         .cm-pane.on{display:block}
         .cm-sec{font-size:9.5px;font-weight:650;color:var(--cm-tx3);text-transform:uppercase;margin:11px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--cm-border)}
         .cm-sec:first-child{margin-top:0}
-        .cm-profs{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
-        .cm-pc,.cm-nc{width:100%;text-align:left;background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:4px;padding:7px 9px;cursor:pointer}
-        .cm-pc.on,.cm-nc.on{background:var(--cm-acc-dim);border-color:rgba(59,130,246,.42)}
+        .cm-profs{display:flex;flex-direction:column;gap:5px;margin-bottom:8px}
+        .cm-pc,.cm-nc{width:100%;text-align:left;background:#1a1b20;border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;cursor:pointer}
+        .cm-pc.on,.cm-nc.on{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.22)}
         .cm-pc-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
         .cm-pc-name{font-size:11px;font-weight:650;color:var(--cm-tx)}
-        .cm-pc.on .cm-pc-name,.cm-nc.on .cm-pc-name{color:#93c5fd}
-        .cm-pc-tag{font-size:8.5px;font-weight:700;color:var(--cm-tx3);background:rgba(255,255,255,.05);padding:1px 5px;border-radius:3px}
+        .cm-pc.on .cm-pc-name,.cm-nc.on .cm-pc-name{color:#ffffff}
+        .cm-pc-tag{font-size:8.5px;font-weight:700;color:var(--cm-tx2);background:rgba(255,255,255,.06);padding:1px 6px;border-radius:999px}
         .cm-pc-desc{font-size:10px;color:var(--cm-tx3);line-height:1.32}
-        .cm-node-reset{width:100%;margin-top:6px;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:var(--cm-rs);color:var(--cm-tx2);font-size:10.5px;font-weight:600;padding:6px 8px;cursor:pointer}
+        .cm-node-reset{width:100%;margin-top:6px;background:#1e2027;border:1px solid var(--cm-border2);border-radius:999px;color:var(--cm-tx2);font-size:10.5px;font-weight:600;padding:6px 10px;cursor:pointer}
         .cm-node-reset:hover{color:var(--cm-tx)}
         .cm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--cm-border)}
         .cm-row:last-child{border-bottom:none}
         .cm-rl{font-size:11.5px;font-weight:600;color:var(--cm-tx);display:block}
         .cm-rs{font-size:10px;color:var(--cm-tx3);display:block}
-        .sw{position:relative;width:34px;height:18px;display:inline-block;flex-shrink:0}
+        .sw{position:relative;width:36px;height:20px;display:inline-block;flex-shrink:0}
         .sw input{opacity:0;width:0;height:0;position:absolute}
-        .sl{position:absolute;cursor:pointer;inset:0;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:999px;transition:.16s}
-        .sl:before{content:'';position:absolute;height:12px;width:12px;left:2px;top:2px;background:var(--cm-tx3);border-radius:50%;transition:.16s}
-        .sw input:checked+.sl{background:rgba(59,130,246,.32);border-color:rgba(59,130,246,.6)}
-        .sw input:checked+.sl:before{transform:translateX(16px);background:#93c5fd}
-        .cm-elo-wrap{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:var(--cm-r);padding:10px 11px;margin-bottom:8px}
+        .sl{position:absolute;cursor:pointer;inset:0;background:#23252c;border:1px solid var(--cm-border2);border-radius:999px;transition:.16s}
+        .sl:before{content:'';position:absolute;height:14px;width:14px;left:2px;top:2px;background:#94a3b8;border-radius:50%;transition:.16s}
+        .sw input:checked+.sl{background:rgba(59,130,246,.32);border-color:rgba(59,130,246,.65)}
+        .sw input:checked+.sl:before{transform:translateX(16px);background:#f8fafc}
+        .cm-elo-wrap{background:#1a1b20;border:1px solid var(--cm-border);border-radius:10px;padding:10px 11px;margin-bottom:8px}
         .cm-elo-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px}
         .cm-elo-label{font-size:11px;font-weight:650;color:var(--cm-tx)}
-        .cm-elo-tier{font-size:9.5px;color:#60a5fa;display:block;font-weight:600}
-        #cm-elo-in{width:62px;background:var(--cm-bg);border:1px solid rgba(59,130,246,.35);border-radius:6px;color:var(--cm-tx);font-size:12px;font-weight:700;text-align:center;padding:3px 4px;outline:none}
-        .cm-elo-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-top:8px}
-        .cm-ep{background:var(--cm-bg);border:1px solid var(--cm-border);border-radius:5px;color:var(--cm-tx3);font-size:9.5px;font-weight:600;padding:4px 2px;cursor:pointer}
-        input[type=range]{width:100%;height:3px;cursor:pointer;-webkit-appearance:none;appearance:none;background:linear-gradient(to right,var(--cm-acc) 0%,var(--cm-acc) var(--pct,0%),var(--cm-surf2) var(--pct,0%),var(--cm-surf2) 100%);border-radius:999px;outline:none;touch-action:none;display:block}
-        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#60a5fa;border:2px solid var(--cm-bg);cursor:pointer}
+        .cm-elo-tier{font-size:9.5px;color:#93c5fd;display:block;font-weight:600}
+        #cm-elo-in{width:62px;background:#141519;border:1px solid var(--cm-border2);border-radius:8px;color:var(--cm-tx);font-size:12px;font-weight:700;text-align:center;padding:3px 4px;outline:none}
+        .cm-elo-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px}
+        .cm-ep{background:#141519;border:1px solid var(--cm-border);border-radius:999px;color:var(--cm-tx2);font-size:9.5px;font-weight:600;padding:4px 2px;cursor:pointer}
+        input[type=range]{width:100%;height:3px;cursor:pointer;-webkit-appearance:none;appearance:none;background:linear-gradient(to right,#e2e8f0 0%,#e2e8f0 var(--pct,0%),#262830 var(--pct,0%),#262830 100%);border-radius:999px;outline:none;touch-action:none;display:block}
+        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#f8fafc;border:2px solid #141519;cursor:pointer}
         .cm-slr{padding:7px 0;border-bottom:1px solid var(--cm-border)}
         .cm-slr:last-child{border-bottom:none}
         .cm-slr-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
         .cm-slr-lbl{font-size:11px;font-weight:600;color:var(--cm-tx)}
-        .cm-slr-val{font-size:11px;font-weight:700;color:#60a5fa}
+        .cm-slr-val{font-size:11px;font-weight:700;color:#e2e8f0}
         .cm-pace{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:7px}
-        .cm-pb{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:var(--cm-rs);color:var(--cm-tx3);font-size:10.5px;font-weight:650;padding:7px 4px;cursor:pointer}
-        .cm-pb.on{background:var(--cm-acc-dim);border-color:rgba(59,130,246,.42);color:#93c5fd}
-        .cm-box{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:var(--cm-rs);padding:8px 10px;font-size:10px;color:var(--cm-tx3);margin-bottom:5px}
+        .cm-pb{background:#1a1b20;border:1px solid var(--cm-border);border-radius:999px;color:var(--cm-tx3);font-size:10.5px;font-weight:650;padding:6px 4px;cursor:pointer}
+        .cm-pb.on{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.22);color:#ffffff}
+        .cm-box{background:#1a1b20;border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;font-size:10px;color:var(--cm-tx3);margin-bottom:5px}
         .cm-box-h{font-size:10.5px;font-weight:650;color:var(--cm-tx2);margin-bottom:3px}
-        .cm-stat{font-size:10.5px;font-weight:700;color:#60a5fa}
-        .cm-foot{padding:8px 14px;border-top:1px solid var(--cm-border);font-size:9.5px;color:var(--cm-tx3);text-align:center;background:var(--cm-surf)}
+        .cm-stat{font-size:10.5px;font-weight:700;color:#e2e8f0}
+        .cm-foot{padding:8px 14px;border-top:1px solid var(--cm-border);font-size:9.5px;color:var(--cm-tx3);text-align:center;background:#1a1b20}
       `;
       (document.head || document.documentElement).appendChild(S);
 
       const pill = document.createElement('div');
       pill.id = 'cm-pill';
       pill.innerHTML = `
-        <span class="cm-pill-grip" title="Geser"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="5" cy="3.5" r="1.4"/><circle cx="5" cy="8" r="1.4"/><circle cx="5" cy="12.5" r="1.4"/><circle cx="11" cy="3.5" r="1.4"/><circle cx="11" cy="8" r="1.4"/><circle cx="11" cy="12.5" r="1.4"/></svg></span>
+        <span class="cm-pill-grip" title="Geser"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="5.5" cy="3.5" r="1.35"/><circle cx="5.5" cy="8" r="1.35"/><circle cx="5.5" cy="12.5" r="1.35"/><circle cx="10.5" cy="3.5" r="1.35"/><circle cx="10.5" cy="8" r="1.35"/><circle cx="10.5" cy="12.5" r="1.35"/></svg></span>
         <span id="cm-pill-text">Idle</span>
         <div class="cm-pill-collapse">
-          <button id="cm-pill-pause" class="cm-pill-btn" type="button" title="Start / Pause"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg></button>
+          <button id="cm-pill-pause" class="cm-pill-btn" type="button" title="Start / Pause"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="7,5 19,12 7,19"/></svg></button>
           <span id="cm-pill-dot" title="Status"></span>
-          <button id="cm-pill-gear" class="cm-pill-btn" type="button" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+          <button id="cm-pill-gear" class="cm-pill-btn" type="button" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         </div>
       `;
       (document.body || document.documentElement).appendChild(pill);
@@ -2206,9 +2691,13 @@
         </div>
         <div class="cm-tele">
           <div class="cm-tele-cell"><span class="cm-tele-lbl">Eval</span><span id="cm-eval">—</span></div>
+          <div class="cm-tele-cell"><span class="cm-tele-lbl">Depth / Win</span><span id="cm-meta-depth">—</span> · <span id="cm-meta-win">50.0%</span></div>
           <div class="cm-tele-cell"><span class="cm-tele-lbl">Status</span><span id="cm-statusbar">Idle</span></div>
         </div>
-        <button id="cm-mate-rush-btn" type="button">Mate Rush</button>
+        <div class="cm-top-actions">
+          <button id="cm-mate-rush-btn" type="button">Mate Rush</button>
+          <button id="cm-step-now-btn" type="button">Step Now</button>
+        </div>
         <div class="cm-body">
           <nav class="cm-nav">
             <button class="cm-nb on" data-t="engine" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2m7.07-5.07l-1.41-1.41M4.93 4.93l1.41 1.41M2 12h2m16 0h2"/></svg>Engine</button>
@@ -2278,15 +2767,30 @@
             </div>
             <div class="cm-pane" data-p="info">
               <div class="cm-sec">Dual Engine</div>
-              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Engine 1 menghitung bestmove &amp; Mate Rush persisten; Engine 2 menganalisis langkah musuh secara paralel dengan overlay low-GPU.</div>
-              <div class="cm-sec">Legend</div>
-              <div class="cm-box">Bracket biru + % = best move<br>Merah = Mate Rush aktif<br>Abu = rencana lawan</div>
+              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Mate Rush bertahap (D10 cepat → D18 dalam) + early stop mat langsung + deteksi skakmat otomatis sampai tuntas.</div>
+              <div class="cm-sec">FEN &amp; UI</div>
+              <div class="cm-box">Pelacakan rokade &amp; en passant, anti-drag, Step Now instan, simpan localStorage, dan bersih saat re-inject.<br><button type="button" class="cm-node-reset" id="cm-reset-ui-btn">Reset Posisi Pill &amp; Panel</button></div>
             </div>
           </div>
         </div>
         <div class="cm-foot">Latihan bot / unrated</div>
       `;
       (document.body || document.documentElement).appendChild(panel);
+
+      if (savedUiPos.pill && savedUiPos.pill.left && savedUiPos.pill.top) {
+        pill.style.left = savedUiPos.pill.left;
+        pill.style.top = savedUiPos.pill.top;
+        pill.style.right = 'auto';
+        pill.style.bottom = 'auto';
+        pill.style.transform = 'none';
+      }
+      if (savedUiPos.panel && savedUiPos.panel.left && savedUiPos.panel.top) {
+        panel.style.left = savedUiPos.panel.left;
+        panel.style.top = savedUiPos.panel.top;
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
+        panel.style.transform = 'none';
+      }
 
       makeDraggable(pill, pill.querySelector('.cm-pill-grip'));
 
@@ -2327,6 +2831,16 @@
         clampFloatingToViewport(pill);
       });
 
+      document.getElementById('cm-step-now-btn')?.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        stepNow();
+      });
+
+      document.getElementById('cm-reset-ui-btn')?.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        resetFloatingPositions();
+      });
+
       document.querySelectorAll('.cm-nb').forEach(b => {
         b.onclick = () => {
           document.querySelectorAll('.cm-nb').forEach(x => x.classList.remove('on'));
@@ -2345,6 +2859,7 @@
       const setEloValue = (val, commitInput = true) => {
         CFG.nodePreset = null;
         CFG.elo = clampElo(val);
+        saveState();
         syncEloUI(commitInput);
         syncNodeUI();
         applyEloToEngine();
@@ -2356,7 +2871,7 @@
       if (eloInput) {
         eloInput.oninput = e => {
           const r = parseInt(e.target.value, 10);
-          if (!isNaN(r)) { CFG.nodePreset = null; CFG.elo = clampElo(r); syncEloUI(false); syncNodeUI(); }
+          if (!isNaN(r)) { CFG.nodePreset = null; CFG.elo = clampElo(r); saveState(); syncEloUI(false); syncNodeUI(); }
         };
         eloInput.onchange = e => setEloValue(e.target.value, true);
         eloInput.onblur = e => setEloValue(e.target.value, true);
@@ -2367,7 +2882,8 @@
       const mlEl = document.getElementById('cm-ml'), mlvEl = document.getElementById('cm-mlv');
       if (mlEl) {
         mlEl.value = String(CFG.missLevel);
-        mlEl.oninput = e => { CFG.missLevel = parseInt(e.target.value, 10); if (mlvEl) mlvEl.textContent = 'M' + CFG.missLevel; };
+        if (mlvEl) mlvEl.textContent = 'M' + CFG.missLevel;
+        mlEl.oninput = e => { CFG.missLevel = parseInt(e.target.value, 10); if (mlvEl) mlvEl.textContent = 'M' + CFG.missLevel; saveState(); };
       }
 
       sw('cm-ab', 'antiBlunder', () => {
@@ -2397,11 +2913,12 @@
         if (!v) {
           clearTimeout(moveTmr);
           clearTimeout(retryTmr);
+          clearPromoTimers();
           autoMovePending = false;
         } else if (running && isMyTurn(getFen())) {
           autoMovePending = false;
           lastMovedBoard = '';
-          if (bResult && isMyTurn(bResult.fen)) scheduleAutoMove(bResult.mv, getFen(), '');
+          if (bResult && isMyTurn(bResult.fen)) scheduleAutoMove(bResult.mv, getFen(), '', bResult.info);
           else { lastBoardHash = ''; tick(); }
         }
       });
@@ -2414,7 +2931,7 @@
         const el = document.getElementById(id);
         if (!el) return;
         const key = id === 'cm-mn' ? 'delayMin' : 'delayMax';
-        el.oninput = e => { CFG.nodePreset = null; CFG[key] = parseInt(e.target.value, 10); syncDelays(); syncNodeUI(); };
+        el.oninput = e => { CFG.nodePreset = null; CFG[key] = parseInt(e.target.value, 10); saveState(); syncDelays(); syncNodeUI(); };
       });
 
       document.querySelectorAll('.cm-pb').forEach(b => { b.onclick = () => applyPace(b.dataset.p); });
@@ -2429,12 +2946,30 @@
     } catch (e) {}
   }
 
+  window.__chessmintpro_cleanup = function () {
+    stopLoop();
+    clearTimeout(reinitMainTmr);
+    clearTimeout(reinitSecTmr);
+    while (boundWindowListeners.length) {
+      const [type, fn, opts] = boundWindowListeners.pop();
+      try { window.removeEventListener(type, fn, opts); } catch (e) {}
+    }
+    try { if (engMain && typeof engMain.terminate === 'function') engMain.terminate(); } catch (e) {}
+    try { if (engSec && engSec !== engMain && typeof engSec.terminate === 'function') engSec.terminate(); } catch (e) {}
+    engMain = null;
+    engSec = null;
+    ['cm-pill', 'cm-panel', 'cm-style', 'cm-hl-style', 'cm-toast-container'].forEach((id) => {
+      document.getElementById(id)?.remove();
+    });
+    document.querySelectorAll('.cm-hl-layer').forEach((el) => el.remove());
+  };
+
   function log(m) { try { console.log('[CM]', m); } catch (e) {} }
 
   function init() {
     buildUI();
     initEngines().catch(() => {});
-    log('Ready v7 — Sidebar Node Presets Added');
+    log('Ready v12 — Capsule Pill Style + Staged Mate Rush');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
