@@ -1,5 +1,5 @@
 (function () {
-  const STORAGE_KEY = 'chessmint_pro_state_v13';
+  const STORAGE_KEY = 'chessmint_pro_state_v14';
 
   if (typeof window.__chessmintpro_cleanup === 'function') {
     try { window.__chessmintpro_cleanup(); } catch (e) {}
@@ -9,21 +9,21 @@
   const SAFE_MIN = 1200, SAFE_MAX = 6500, COOLDOWN = 1100;
   const FULL_MIN_DELAY = 420, FULL_MAX_DELAY = 800, FULL_COOLDOWN = 240;
   const ELO_MIN = 100, ELO_MAX = 3600;
-  const ARROW_APPEAR_DELAY = 180;
+  const ARROW_APPEAR_DELAY = 160;
 
   const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
   const FILE_MAP = { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 };
   const PIECE_VAL = { p: 1, n: 3, b: 3.2, r: 5, q: 9, k: 20 };
 
   const PACE = {
-    fast:   { label: 'Fast',  min: 1200, max: 1900, hop: 90,  jitter: 30, jScale: 0.05 },
-    medium: { label: 'Mid',   min: 1600, max: 3200, hop: 125, jitter: 50, jScale: 0.07 },
-    human:  { label: 'Human', min: 2200, max: 4800, hop: 165, jitter: 85, jScale: 0.09 },
+    fast:   { label: 'Fast',  min: 1200, max: 1900, hop: 85,  jitter: 25, jScale: 0.04 },
+    medium: { label: 'Mid',   min: 1600, max: 3200, hop: 120, jitter: 45, jScale: 0.06 },
+    human:  { label: 'Human', min: 2200, max: 4800, hop: 160, jitter: 75, jScale: 0.08 },
   };
 
   const PROFILES = {
-    human:     { label: 'Human Priority', tag: 'SUPER SAFE' },
-    stockfish: { label: 'Stockfish',      tag: 'ELO ENGINE' },
+    human:     { label: 'Human Priority', tag: 'SAFE' },
+    stockfish: { label: 'Stockfish',      tag: 'ELO' },
     full:      { label: 'Full Mode',      tag: 'MAX 3600' },
   };
 
@@ -31,98 +31,44 @@
     noob: {
       label: 'Noob',
       tag: 'LOW ELO',
-      desc: 'Santai & banyak celah, Elo rendah (350) + delay lebar',
-      elo: 350,
-      depth: 2,
-      movetime: 140,
-      multiPV: 5,
-      antiBlunder: false,
-      delayMin: 1800,
-      delayMax: 4200,
-      cooldown: 1000,
-      hop: 160,
-      jitter: 80,
-      jScale: 0.09,
+      desc: 'Elo 350 · delay lebar, cocok pemanasan santai',
+      elo: 350, depth: 2, movetime: 140, multiPV: 5, antiBlunder: false,
+      delayMin: 1800, delayMax: 4200, cooldown: 1000, hop: 150, jitter: 70, jScale: 0.08,
     },
     human: {
       label: 'Human',
       tag: 'FLOW',
-      desc: 'Ritme natural terukur, Elo 1950 + anti blunder aktif',
-      elo: 1950,
-      depth: 11,
-      movetime: 520,
-      multiPV: 4,
-      antiBlunder: true,
-      delayMin: 1100,
-      delayMax: 2400,
-      cooldown: 700,
-      hop: 110,
-      jitter: 45,
-      jScale: 0.06,
+      desc: 'Elo 1950 · ritme natural + anti blunder aktif',
+      elo: 1950, depth: 11, movetime: 520, multiPV: 4, antiBlunder: true,
+      delayMin: 1100, delayMax: 2400, cooldown: 700, hop: 105, jitter: 40, jScale: 0.05,
     },
     atlet: {
       label: 'Atlet',
       tag: 'PRO PACE',
-      desc: 'Presisi tinggi & respons cepat, Elo 2950 + depth 15',
-      elo: 2950,
-      depth: 15,
-      movetime: 480,
-      multiPV: 3,
-      antiBlunder: true,
-      delayMin: 520,
-      delayMax: 1050,
-      cooldown: 320,
-      hop: 75,
-      jitter: 22,
-      jScale: 0.04,
+      desc: 'Elo 2950 · depth 15, respons cepat & presisi',
+      elo: 2950, depth: 15, movetime: 480, multiPV: 3, antiBlunder: true,
+      delayMin: 520, delayMax: 1050, cooldown: 320, hop: 70, jitter: 20, jScale: 0.035,
     },
     godmode: {
       label: 'God Mode',
-      tag: '3600+ MAX',
-      desc: 'Melebihi batas mode standar: Elo 3600, depth 18, delay super singkat',
-      elo: 3600,
-      depth: 18,
-      movetime: 650,
-      multiPV: 1,
-      antiBlunder: true,
-      delayMin: 140,
-      delayMax: 300,
-      cooldown: 80,
-      hop: 42,
-      jitter: 10,
-      jScale: 0.015,
+      tag: '3600 MAX',
+      desc: 'Elo 3600 · depth 18, tekanan maksimal & delay singkat',
+      elo: 3600, depth: 18, movetime: 650, multiPV: 1, antiBlunder: true,
+      delayMin: 140, delayMax: 300, cooldown: 80, hop: 40, jitter: 10, jScale: 0.015,
     },
     hacker: {
       label: 'Hacker',
       tag: 'INSTANT',
-      desc: 'Eksekusi agresif & taktis tajam, Elo 3600, depth 17, delay kilat',
-      elo: 3600,
-      depth: 17,
-      movetime: 360,
-      multiPV: 2,
-      antiBlunder: true,
-      delayMin: 90,
-      delayMax: 210,
-      cooldown: 50,
-      hop: 35,
-      jitter: 8,
-      jScale: 0.01,
+      desc: 'Elo 3600 · depth 17, eksekusi taktis super cepat',
+      elo: 3600, depth: 17, movetime: 360, multiPV: 2, antiBlunder: true,
+      delayMin: 90, delayMax: 210, cooldown: 50, hop: 35, jitter: 8, jScale: 0.01,
     },
     fastgambit: {
       label: 'Fast Gambit',
       tag: 'BLITZ',
-      desc: 'Tekanan cepat sejak awal, Elo 3300, depth 14, movetime singkat',
-      elo: 3300,
-      depth: 14,
-      movetime: 240,
-      multiPV: 2,
-      antiBlunder: true,
-      delayMin: 110,
-      delayMax: 240,
-      cooldown: 60,
-      hop: 38,
-      jitter: 10,
-      jScale: 0.015,
+      desc: 'Elo 3300 · depth 14, pembukaan agresif & kilat',
+      elo: 3300, depth: 14, movetime: 240, multiPV: 2, antiBlunder: true,
+      delayMin: 110, delayMax: 240, cooldown: 60, hop: 38, jitter: 10, jScale: 0.015,
     },
   };
 
@@ -147,7 +93,7 @@
 
   function loadSavedState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('chessmint_pro_state_v13');
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.cfg && typeof parsed.cfg === 'object') {
@@ -198,7 +144,6 @@
   let reinitMainTmr = null, reinitSecTmr = null;
   let lastReachedDepth = 0, lastWinPct = '50.0';
 
-  // Castling & En Passant tracking state
   let prevBoardMap = null, prevBoardPart = '';
   let castlingRights = { wk: true, wq: true, bk: true, bq: true };
   let enPassantSq = '-';
@@ -249,33 +194,33 @@
     if (wEl) wEl.textContent = `${lastWinPct}%`;
   }
 
-  function showToast(msg, type = 'info', duration = 2400) {
+  function showToast(msg, type = 'info', duration = 2200) {
     let container = document.getElementById('cm-toast-container');
     if (!container) {
       container = document.createElement('div');
       container.id = 'cm-toast-container';
-      container.style.cssText = 'position:fixed;bottom:76px;left:50%;transform:translateX(-50%);z-index:2147483645;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;max-width:92vw';
+      container.style.cssText = 'position:fixed;bottom:72px;left:50%;transform:translateX(-50%);z-index:2147483645;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;max-width:92vw';
       (document.body || document.documentElement).appendChild(container);
     }
     const colors = {
-      blunder:    { bg: '#261013', border: 'rgba(239,68,68,.35)', text: '#fca5a5', dot: '#ef4444', label: 'BLUNDER' },
-      mistake:    { bg: '#22170a', border: 'rgba(245,158,11,.35)', text: '#fcd34d', dot: '#f59e0b', label: 'MISTAKE' },
-      inaccuracy: { bg: '#1e1d0b', border: 'rgba(234,179,8,.3)', text: '#fde68a', dot: '#eab308', label: 'INACCURACY' },
-      good:       { bg: '#0c1f19', border: 'rgba(16,185,129,.3)', text: '#6ee7b7', dot: '#10b981', label: 'GOOD MOVE' },
-      best:       { bg: '#101826', border: 'rgba(59,130,246,.35)', text: '#93c5fd', dot: '#3b82f6', label: 'BEST MOVE' },
-      mate:       { bg: '#191126', border: 'rgba(139,92,246,.38)', text: '#c4b5fd', dot: '#8b5cf6', label: 'CHECKMATE' },
-      info:       { bg: '#16171c', border: 'rgba(255,255,255,.11)', text: '#cbd5e1', dot: '#94a3b8', label: '' },
-      rush:       { bg: '#241013', border: 'rgba(239,68,68,.4)', text: '#fca5a5', dot: '#ef4444', label: 'MATE RUSH' },
+      blunder:    { bg: '#221115', border: 'rgba(248,113,113,.32)', text: '#fca5a5', dot: '#f87171', label: 'BLUNDER' },
+      mistake:    { bg: '#21170b', border: 'rgba(251,191,36,.30)', text: '#fcd34d', dot: '#fbbf24', label: 'MISTAKE' },
+      inaccuracy: { bg: '#1e1c0c', border: 'rgba(250,204,21,.26)', text: '#fde047', dot: '#facc15', label: 'INACCURACY' },
+      good:       { bg: '#0d1e18', border: 'rgba(52,211,153,.28)', text: '#6ee7b7', dot: '#34d399', label: 'GOOD' },
+      best:       { bg: '#101827', border: 'rgba(96,165,250,.32)', text: '#93c5fd', dot: '#60a5fa', label: 'BEST' },
+      mate:       { bg: '#191229', border: 'rgba(167,139,250,.35)', text: '#c4b5fd', dot: '#a78bfa', label: 'MATE' },
+      info:       { bg: '#16171d', border: 'rgba(255,255,255,.10)', text: '#cbd5e1', dot: '#94a3b8', label: '' },
+      rush:       { bg: '#221115', border: 'rgba(248,113,113,.38)', text: '#fca5a5', dot: '#f87171', label: 'RUSH' },
     };
     const c = colors[type] || colors.info;
     const toast = document.createElement('div');
-    toast.style.cssText = `background:${c.bg};border:1px solid ${c.border};border-radius:999px;padding:6px 12px;font:600 11px/1.2 system-ui,-apple-system,sans-serif;color:${c.text};display:flex;align-items:center;gap:7px;box-shadow:0 8px 20px rgba(0,0,0,.5);pointer-events:none;white-space:nowrap`;
+    toast.style.cssText = `background:${c.bg};border:1px solid ${c.border};border-radius:999px;padding:5px 12px;font:600 11px/1.2 system-ui,-apple-system,sans-serif;color:${c.text};display:flex;align-items:center;gap:6px;box-shadow:0 8px 20px rgba(0,0,0,.45);pointer-events:none;white-space:nowrap`;
     const dot = document.createElement('span');
     dot.style.cssText = `width:6px;height:6px;border-radius:50%;background:${c.dot};flex-shrink:0`;
     toast.appendChild(dot);
     if (c.label) {
       const lbl = document.createElement('span');
-      lbl.style.cssText = `font-size:9px;font-weight:700;letter-spacing:.5px;color:${c.dot}`;
+      lbl.style.cssText = `font-size:9px;font-weight:700;letter-spacing:.4px;color:${c.dot}`;
       lbl.textContent = c.label;
       toast.appendChild(lbl);
     }
@@ -319,8 +264,7 @@
     }
     const pieces = queryPieces(board);
     for (let i = 0; i < pieces.length; i++) {
-      const el = pieces[i];
-      const tr = el.style && el.style.transform ? el.style.transform : '';
+      const tr = pieces[i].style && pieces[i].style.transform ? pieces[i].style.transform : '';
       if (tr && tr.includes('translate(')) return true;
     }
     return false;
@@ -364,8 +308,7 @@
     if (!coord || coord.length < 2) return null;
     const f = FILE_MAP[coord[0].toLowerCase()], r = parseInt(coord[1], 10);
     if (!f || !r) return null;
-    const m = scanBoardPieces(board);
-    const entry = m.get(`${f}${r}`);
+    const entry = scanBoardPieces(board).get(`${f}${r}`);
     return entry ? { color: entry.color, type: entry.type } : null;
   }
 
@@ -379,12 +322,9 @@
 
   function isGameOverBoard(board) {
     if (!board) return false;
-    const kings = [];
-    const m = scanBoardPieces(board);
-    m.forEach((v, k) => {
-      if (v.type === 'k') kings.push({ color: v.color, f: parseInt(k[0], 10), r: parseInt(k[1], 10) });
-    });
-    if (kings.length < 2) return true;
+    let kings = 0;
+    scanBoardPieces(board).forEach((v) => { if (v.type === 'k') kings++; });
+    if (kings < 2) return true;
     return isCheckmateBannerVisible();
   }
 
@@ -408,7 +348,7 @@
     if (elo < 2400) return 'Master';
     if (elo < 2850) return 'Grandmaster';
     if (elo < 3300) return 'Super GM';
-    return 'Engine God';
+    return 'Engine Max';
   }
 
   function applyEloToEngine() {
@@ -430,7 +370,7 @@
     if (!src || src.length < 200) throw new Error('Empty script');
     const blobUrl = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
     const w = new Worker(blobUrl);
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+    setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch (e) {} }, 4000);
     return w;
   }
 
@@ -447,7 +387,6 @@
           w1.postMessage('uci');
           applyEloToEngine();
           updateEngineBadge();
-          log('Engine 1 respawned');
         } catch (e) {
           scheduleWorkerReinit('main');
         }
@@ -464,7 +403,6 @@
           w2.postMessage('uci');
           w2.postMessage('setoption name Skill Level value 20');
           updateEngineBadge();
-          log('Engine 2 respawned');
         } catch (e) {
           scheduleWorkerReinit('sec');
         }
@@ -480,10 +418,8 @@
       engMain = w1;
       w1.postMessage('uci');
       applyEloToEngine();
-      log('Engine 1 ready');
     } catch (e) {
       engMain = null;
-      log('Engine 1 failed: ' + e.message);
       scheduleWorkerReinit('main');
     }
 
@@ -494,10 +430,8 @@
       engSec = w2;
       w2.postMessage('uci');
       w2.postMessage('setoption name Skill Level value 20');
-      log('Engine 2 ready');
     } catch (e) {
       engSec = null;
-      log('Engine 2 failed: ' + e.message);
       scheduleWorkerReinit('sec');
     }
 
@@ -525,7 +459,7 @@
 
   function safeDelay(info = null) {
     const urgentMate = Boolean(info && info.isMate && info.mateIn > 0 && info.mateIn <= 4);
-    if (mateRushActive) return urgentMate ? 85 + Math.random() * 50 : 145 + Math.random() * 75;
+    if (mateRushActive) return urgentMate ? 80 + Math.random() * 45 : 140 + Math.random() * 70;
     const np = getActiveNodePreset();
     if (np) {
       const factor = urgentMate ? 0.65 : 1;
@@ -621,7 +555,7 @@
     const ep = getEffectiveEngineParams();
     const np = getActiveNodePreset();
     const waitMs = mateRushActive
-      ? ep.movetime + 1500
+      ? ep.movetime + 1400
       : np
         ? Math.max(550, ep.movetime + 450)
         : CFG.profile === 'full'
@@ -877,14 +811,14 @@
     syncProfileUI();
     if (running) setStatus(reasonStatus);
     if (notify && wasActive && reasonStatus.toLowerCase().includes('checkmate')) {
-      showToast('Skakmat tercapai! Mate Rush selesai', 'mate', 3200);
+      showToast('Skakmat tercapai · Mate Rush selesai', 'mate', 3000);
     }
   }
 
   function toggleMateRush() {
     if (mateRushActive) {
       stopMateRush('Paused', false);
-      showToast('Mate Rush nonaktif', 'info', 1800);
+      showToast('Mate Rush nonaktif', 'info', 1600);
       return;
     }
     mateRushActive = true;
@@ -902,7 +836,7 @@
     }
 
     syncEloUI(true);
-    showToast('Mate Rush aktif — mengejar skakmat', 'rush', 2200);
+    showToast('Mate Rush aktif', 'rush', 2000);
     setStatus('Mate Rush');
     updateMateRushButton(true, 0);
     lastBoardHash = '';
@@ -918,15 +852,15 @@
     const btn = document.getElementById('cm-mate-rush-btn');
     if (!btn) return;
     if (active && mateIn > 0) {
-      btn.textContent = `Mate Rush — M${mateIn} (Stop)`;
-      btn.style.background = 'rgba(239,68,68,.2)';
-      btn.style.borderColor = 'rgba(239,68,68,.5)';
-      btn.style.color = '#fca5a5';
+      btn.textContent = `Mate Rush · M${mateIn} (Stop)`;
+      btn.style.background = 'rgba(248,113,113,.18)';
+      btn.style.borderColor = 'rgba(248,113,113,.45)';
+      btn.style.color = '#fecaca';
     } else if (active) {
-      btn.textContent = 'Mate Rush — Aktif (Stop)';
-      btn.style.background = 'rgba(239,68,68,.14)';
-      btn.style.borderColor = 'rgba(239,68,68,.38)';
-      btn.style.color = '#fca5a5';
+      btn.textContent = 'Mate Rush · Aktif (Stop)';
+      btn.style.background = 'rgba(248,113,113,.13)';
+      btn.style.borderColor = 'rgba(248,113,113,.35)';
+      btn.style.color = '#fecaca';
     } else {
       btn.textContent = 'Mate Rush';
       btn.style.background = '';
@@ -944,14 +878,14 @@
     const type = classifyEnemyMove(prevBestScoreForUs, currentBestScore, isMate, mateIn);
     const evalNow = evalLabel(currentBestScore, isMate, mateIn);
     const msgs = {
-      blunder: `${enemyMove} — Blunder (${evalNow})`,
-      mistake: `${enemyMove} — Mistake (${evalNow})`,
-      inaccuracy: `${enemyMove} — Inaccuracy (${evalNow})`,
-      good: `${enemyMove} — Good (${evalNow})`,
-      best: `${enemyMove} — Best (${evalNow})`,
-      mate: `${enemyMove} — Checkmate!`,
+      blunder: `${enemyMove} (${evalNow})`,
+      mistake: `${enemyMove} (${evalNow})`,
+      inaccuracy: `${enemyMove} (${evalNow})`,
+      good: `${enemyMove} (${evalNow})`,
+      best: `${enemyMove} (${evalNow})`,
+      mate: `${enemyMove} · Checkmate`,
     };
-    showToast(msgs[type] || `${enemyMove} (${evalNow})`, type, 2200);
+    showToast(msgs[type] || `${enemyMove} (${evalNow})`, type, 2000);
     prevBestScoreForUs = currentBestScore;
   }
 
@@ -1513,8 +1447,7 @@
     if (!b) return false;
     if (b.classList.contains('flipped') || b.hasAttribute('flipped')) return true;
     let bottomBlack = 0, bottomWhite = 0;
-    const m = scanBoardPieces(b);
-    m.forEach((v, k) => {
+    scanBoardPieces(b).forEach((v, k) => {
       const rank = parseInt(k[1], 10);
       if (rank <= 2) {
         if (v.color === 'b') bottomBlack++;
@@ -1528,8 +1461,7 @@
   function oppColor() { return myColor() === 'w' ? 'b' : 'w'; }
 
   function updateBoardHistoryFlags(boardPart, curMap) {
-    if (!boardPart) return;
-    if (boardPart === prevBoardPart) return;
+    if (!boardPart || boardPart === prevBoardPart) return;
 
     if (boardPart.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) {
       castlingRights = { wk: true, wq: true, bk: true, bq: true };
@@ -1564,8 +1496,7 @@
           if (departed.key === '88') castlingRights.bk = false;
           if (departed.key === '18') castlingRights.bq = false;
         } else if (departed.type === 'p' && df === af && Math.abs(ar - dr) === 2) {
-          const epRank = (dr + ar) / 2;
-          enPassantSq = `${FILES[af - 1]}${epRank}`;
+          enPassantSq = `${FILES[af - 1]}${(dr + ar) / 2}`;
         }
       }
     }
@@ -1650,7 +1581,7 @@
     st.textContent = `
       .cm-hl-layer{position:absolute;pointer-events:none;overflow:visible}
       .cm-hl-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;will-change:transform}
-      .cm-hl-pct{position:absolute;transform:translate(-50%,-100%);background:#1c1d22;color:#f1f5f9;border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:1px 6px;font:700 10.5px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;white-space:nowrap}
+      .cm-hl-pct{position:absolute;transform:translate(-50%,-100%);background:#16171d;color:#f8fafc;border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:1px 6px;font:700 10px/1.25 system-ui,-apple-system,sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.4)}
     `;
     (document.head || document.documentElement).appendChild(st);
   }
@@ -1690,8 +1621,7 @@
     layer.style.width = W + 'px';
     layer.style.height = H + 'px';
     layer.style.zIndex = '9999';
-    const svg = layer.querySelector('.cm-hl-svg');
-    return { layer, svg, W, H, left, top };
+    return { layer, svg: layer.querySelector('.cm-hl-svg'), W, H, left, top };
   }
 
   function clearArrows(type = 'all') {
@@ -1756,7 +1686,7 @@
     const mineTurn = isMyTurn(fen);
     const bestMv = (mineTurn && bResult && bResult.mv) ? bResult.mv : '';
     const bestPct = (mineTurn && bResult && bResult.info) ? (bResult.info.winPct || '') : '';
-    const bestColor = mateRushActive ? '#ef4444' : '#3b82f6';
+    const bestColor = mateRushActive ? '#f87171' : '#60a5fa';
     const enemyList = (CFG.showEnemy && Array.isArray(lastEnemyMoves))
       ? lastEnemyMoves.slice(0, Math.max(1, Math.min(5, CFG.multiPV || 3)))
       : [];
@@ -1766,12 +1696,12 @@
     lastOverlaySig = sig;
 
     const { layer, svg, W, H } = ctx;
-    const thick = (W / 8) * 0.075;
+    const thick = (W / 8) * 0.072;
     let svgHtml = '';
 
     enemyList.forEach((l, i) => {
       if (!l || !l.move || l.move.length < 4) return;
-      const alpha = i === 0 ? 0.7 : i === 1 ? 0.44 : 0.28;
+      const alpha = i === 0 ? 0.68 : i === 1 ? 0.42 : 0.26;
       const pFrom = buildCornerPaths(l.move.slice(0, 2), W, H, isFlipped());
       const pTo = buildCornerPaths(l.move.slice(2, 4), W, H, isFlipped());
       if (pFrom) svgHtml += `<path class="cm-enemy-path" d="${pFrom}" stroke="#94a3b8" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${(alpha * 0.65).toFixed(2)}"/>`;
@@ -1804,7 +1734,7 @@
 
   function scheduleBestArrowAppear(mv, targetBoardHash, info) {
     clearTimeout(bestAppearTmr);
-    const delayMs = mateRushActive ? 45 : getActiveNodePreset() ? 75 : CFG.profile === 'full' ? 110 : ARROW_APPEAR_DELAY;
+    const delayMs = mateRushActive ? 40 : getActiveNodePreset() ? 70 : CFG.profile === 'full' ? 100 : ARROW_APPEAR_DELAY;
     bestAppearTmr = setTimeout(() => {
       if (!running) return;
       const curFen = getFen();
@@ -1858,7 +1788,7 @@
     const sc = info ? (info.isMate ? `M${info.mateIn}` : (info.score >= 0 ? '+' : '') + info.score.toFixed(2)) : '+0.00';
     updateTelemetryMeta(info && info.depth ? info.depth : getEffectiveEngineParams().depth, info.winPct);
     updatePillEval(mv, info ? info.score : 0, info ? info.isMate : false, info ? info.mateIn : 0);
-    setStatus(`${formatMoveLabel(mv)} ${sc} (${info.winPct}%)`);
+    setStatus(`${formatMoveLabel(mv)} ${sc} · ${info.winPct}%`);
     if (CFG.autoMove || mateRushActive) scheduleAutoMove(mv, fen, '', info);
   }
 
@@ -1973,7 +1903,7 @@
       : np
         ? { hop: np.hop, jitter: np.jitter, jScale: np.jScale }
         : CFG.profile === 'full'
-          ? { hop: 65, jitter: 18, jScale: 0.03 }
+          ? { hop: 65, jitter: 16, jScale: 0.025 }
           : (PACE[CFG.pace] || PACE.medium);
 
     const fl = isFlipped();
@@ -2037,7 +1967,7 @@
     if (!b || isGameOverBoard(b) || isPieceDragging(b)) return;
     const fen = fenFromDom(b);
     if (!fen || !isMyTurn(fen)) {
-      showToast('Bukan giliranmu', 'info', 1500);
+      showToast('Bukan giliranmu', 'info', 1400);
       return;
     }
     const mv = (bResult && getBoardPart(bResult.fen) === getBoardPart(fen) && bResult.mv)
@@ -2050,7 +1980,7 @@
     scheduledBoardHash = getBoardPart(fen);
     lastExec = Date.now();
     execMove(mv, false);
-    setStatus(`${formatMoveLabel(mv)} (Step)`);
+    setStatus(`${formatMoveLabel(mv)} · Step`);
   }
 
   function tryClickPromo(promoChar) {
@@ -2297,10 +2227,10 @@
     const evalEl = document.getElementById('cm-eval');
     const scStr = isMate ? `M${mateIn}` : score > 900 ? 'M#' : score < -900 ? '-M#' : (score >= 0 ? '+' : '') + score.toFixed(2);
     const mvStr = formatMoveLabel(mv);
-    if (pillText) pillText.textContent = mvStr === '—' ? scStr : `${mvStr} ${scStr}`;
+    if (pillText) pillText.textContent = mvStr === '—' ? scStr : `${mvStr} · ${scStr}`;
     if (evalEl) {
       evalEl.textContent = scStr;
-      evalEl.style.color = score > 0.3 ? '#60a5fa' : score < -0.3 ? '#94a3b8' : '#e2e8f0';
+      evalEl.style.color = score > 0.3 ? '#60a5fa' : score < -0.3 ? '#c084fc' : '#e2e8f0';
     }
     clampFloatingToViewport(document.getElementById('cm-pill'));
   }
@@ -2351,7 +2281,7 @@
       panel.style.transform = panel.classList.contains('on') ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(-6px)';
     }
     saveState();
-    showToast('Posisi UI di-reset', 'info', 1500);
+    showToast('Posisi UI di-reset', 'info', 1400);
   }
 
   function syncEloUI(commitInput = true) {
@@ -2379,7 +2309,7 @@
         eloTier.textContent = `${activeElo} · ${getEloTierLabel(activeElo)}`;
       }
     }
-    if (eloBox) eloBox.style.opacity = locked ? '0.6' : '1';
+    if (eloBox) eloBox.style.opacity = locked ? '0.62' : '1';
   }
 
   function syncNodeUI() {
@@ -2389,10 +2319,10 @@
     const st = document.getElementById('cm-node-active-lbl');
     const np = getActiveNodePreset();
     if (st) {
-      if (np && mateRushActive) st.textContent = `${np.label} (Locked · Mate Rush 3600)`;
-      else if (np) st.textContent = `${np.label} (${np.elo} Elo · d${np.depth})`;
-      else if (mateRushActive) st.textContent = 'Off (Mate Rush 3600)';
-      else st.textContent = 'Off (Standard Mode)';
+      if (np && mateRushActive) st.textContent = `${np.label} · Mate Rush 3600`;
+      else if (np) st.textContent = `${np.label} · ${np.elo} Elo · d${np.depth}`;
+      else if (mateRushActive) st.textContent = 'Standard · Mate Rush 3600';
+      else st.textContent = 'Standard Mode';
     }
   }
 
@@ -2439,7 +2369,7 @@
       saveState();
       syncProfileUI();
       applyEloToEngine();
-      showToast('Node preset dilepas', 'info', 1600);
+      showToast('Mode standar aktif', 'info', 1400);
     } else {
       const np = NODE_PRESETS[key];
       CFG.nodePreset = key;
@@ -2449,7 +2379,7 @@
       saveState();
       syncProfileUI();
       applyEloToEngine();
-      showToast(`Node: ${np.label} (${np.elo} Elo)`, 'best', 1800);
+      showToast(`${np.label} · ${np.elo} Elo`, 'best', 1600);
     }
     if (running) {
       clearInterval(loopIv);
@@ -2476,9 +2406,9 @@
     const ri = document.getElementById('cm-ri');
     if (ri) {
       ri.textContent = mateRushActive
-        ? 'Mate Rush: 85–220ms'
+        ? 'Mate Rush: 80–210ms'
         : np
-          ? `Node ${np.label}: ${np.delayMin}–${np.delayMax}ms`
+          ? `${np.label}: ${np.delayMin}–${np.delayMax}ms`
           : CFG.profile === 'full'
             ? `Full: ${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms`
             : `${CFG.delayMin}–${CFG.delayMax}ms`;
@@ -2492,9 +2422,9 @@
     const pi = document.getElementById('cm-pi');
     if (pi) {
       pi.textContent = mateRushActive
-        ? 'Mate Rush (85–220ms)'
+        ? 'Mate Rush (80–210ms)'
         : np
-          ? `Node ${np.label} (${np.delayMin}–${np.delayMax}ms)`
+          ? `${np.label} (${np.delayMin}–${np.delayMax}ms)`
           : CFG.profile === 'full'
             ? `Full (${FULL_MIN_DELAY}–${FULL_MAX_DELAY}ms)`
             : `${p.min}–${p.max}ms`;
@@ -2581,87 +2511,116 @@
       const S = document.createElement('style');
       S.id = 'cm-style';
       S.textContent = `
-        :root{--cm-bg:#141519;--cm-surf:#1a1b20;--cm-surf2:#23252c;--cm-border:rgba(255,255,255,.08);--cm-border2:rgba(255,255,255,.15);--cm-acc:#3b82f6;--cm-acc-dim:rgba(59,130,246,.16);--cm-tx:#f1f5f9;--cm-tx2:#94a3b8;--cm-tx3:#64748b;--cm-r:10px;--cm-rs:7px}
-        #cm-pill{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;display:inline-flex;align-items:center;gap:12px;height:44px;padding:0 14px 0 11px;background:#1a1b20;border:1px solid rgba(255,255,255,.12);border-radius:999px;box-shadow:0 10px 24px rgba(0,0,0,.52);font:600 13.5px/1 system-ui,-apple-system,sans-serif;color:#f8fafc;user-select:none;max-width:calc(100vw - 14px);box-sizing:border-box}
-        #cm-pill.mini{padding:0 10px;gap:7px;height:36px}
+        :root{
+          --cm-bg:#111216;
+          --cm-surf:#17181f;
+          --cm-surf2:#20222b;
+          --cm-border:rgba(255,255,255,.08);
+          --cm-border2:rgba(255,255,255,.16);
+          --cm-acc:#60a5fa;
+          --cm-violet:#a78bfa;
+          --cm-tx:#f8fafc;
+          --cm-tx2:#a1a8b8;
+          --cm-tx3:#6b7280;
+        }
+        #cm-pill{
+          position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;
+          display:inline-flex;align-items:center;gap:10px;height:42px;padding:0 13px 0 11px;
+          background:rgba(23,24,31,.94);backdrop-filter:blur(12px);
+          border:1px solid var(--cm-border2);border-radius:999px;
+          box-shadow:0 12px 28px rgba(0,0,0,.55);
+          font:600 13px/1 system-ui,-apple-system,sans-serif;color:var(--cm-tx);
+          user-select:none;max-width:calc(100vw - 14px);box-sizing:border-box;
+        }
+        #cm-pill.mini{padding:0 10px;gap:7px;height:34px}
         #cm-pill.mini .cm-pill-collapse{display:none}
-        .cm-pill-grip{display:inline-flex;align-items:center;justify-content:center;width:14px;height:24px;color:#d4d8e0;cursor:grab;flex-shrink:0}
-        .cm-pill-grip svg{width:14px;height:14px}
-        #cm-pill-text{font-size:13.5px;font-weight:650;letter-spacing:-.01em;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:145px;cursor:pointer}
-        .cm-pill-collapse{display:inline-flex;align-items:center;gap:10px;flex-shrink:0}
-        .cm-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:transparent;border:none;color:#f1f5f9;cursor:pointer;padding:0;flex-shrink:0;transition:background .14s ease}
-        .cm-pill-btn:hover{background:rgba(255,255,255,.09)}
-        .cm-pill-btn svg{width:16px;height:16px}
-        #cm-pill-dot{width:9px;height:9px;border-radius:50%;background:#e2e8f0;flex-shrink:0;transition:background .16s ease,box-shadow .16s ease}
-        #cm-pill-dot.on{background:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.22)}
-        #cm-panel{position:fixed;top:66px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483646;width:min(312px,calc(100vw - 16px));background:#141519;border:1px solid rgba(255,255,255,.13);border-radius:16px;box-shadow:0 18px 40px rgba(0,0,0,.65);font:12px/1.5 system-ui,-apple-system,sans-serif;color:var(--cm-tx);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;overflow:hidden;box-sizing:border-box}
+        .cm-pill-grip{display:inline-flex;align-items:center;justify-content:center;width:14px;height:22px;color:#9ca3af;cursor:grab;flex-shrink:0}
+        .cm-pill-grip svg{width:13px;height:13px}
+        #cm-pill-text{font-size:12.5px;font-weight:650;letter-spacing:-.01em;color:var(--cm-tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:155px;cursor:pointer}
+        .cm-pill-collapse{display:inline-flex;align-items:center;gap:8px;flex-shrink:0}
+        .cm-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:transparent;border:none;color:#e5e7eb;cursor:pointer;padding:0;flex-shrink:0;transition:background .14s ease,color .14s ease}
+        .cm-pill-btn:hover{background:rgba(255,255,255,.09);color:#ffffff}
+        .cm-pill-btn svg{width:15px;height:15px}
+        #cm-pill-dot{width:8px;height:8px;border-radius:50%;background:#64748b;flex-shrink:0;transition:background .16s ease,box-shadow .16s ease}
+        #cm-pill-dot.on{background:#60a5fa;box-shadow:0 0 0 3px rgba(96,165,250,.22)}
+        #cm-panel{
+          position:fixed;top:64px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483646;
+          width:min(324px,calc(100vw - 16px));background:var(--cm-bg);
+          border:1px solid var(--cm-border2);border-radius:16px;
+          box-shadow:0 20px 44px rgba(0,0,0,.68);
+          font:12px/1.45 system-ui,-apple-system,sans-serif;color:var(--cm-tx);
+          opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;
+          overflow:hidden;box-sizing:border-box;
+        }
         #cm-panel.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
-        .cm-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--cm-border);background:#1a1b20}
+        .cm-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--cm-border);background:var(--cm-surf)}
         .cm-brand{display:flex;align-items:center;gap:6px}
-        .cm-brand-name{font-size:13px;font-weight:700;color:var(--cm-tx)}
-        .cm-badge{font-size:8.5px;font-weight:700;color:#93c5fd;background:rgba(59,130,246,.14);border:1px solid rgba(59,130,246,.28);padding:1px 6px;border-radius:999px}
-        .cm-tele{display:grid;grid-template-columns:64px 66px 1fr;border-bottom:1px solid var(--cm-border);background:#16171c}
-        .cm-tele-cell{padding:7px 9px}
+        .cm-brand-name{font-size:13px;font-weight:700;letter-spacing:-.01em;color:var(--cm-tx)}
+        .cm-badge{font-size:9px;font-weight:700;letter-spacing:.4px;color:#93c5fd;background:rgba(96,165,250,.14);border:1px solid rgba(96,165,250,.28);padding:1.5px 6px;border-radius:999px}
+        .cm-badge.vio{color:#c4b5fd;background:rgba(167,139,250,.14);border-color:rgba(167,139,250,.28)}
+        .cm-tele{display:grid;grid-template-columns:66px 76px 1fr;border-bottom:1px solid var(--cm-border);background:#14151b}
+        .cm-tele-cell{padding:7px 9px;min-width:0}
         .cm-tele-cell+.cm-tele-cell{border-left:1px solid var(--cm-border)}
-        .cm-tele-lbl{font-size:8.5px;font-weight:600;color:var(--cm-tx3);text-transform:uppercase;display:block;margin-bottom:2px}
+        .cm-tele-lbl{font-size:8.5px;font-weight:700;letter-spacing:.35px;color:var(--cm-tx3);text-transform:uppercase;display:block;margin-bottom:2px}
         #cm-eval,#cm-meta-win,#cm-meta-depth{font-size:11.5px;font-weight:700;color:var(--cm-tx2)}
-        #cm-statusbar{font-size:10px;color:var(--cm-tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-        .cm-top-actions{display:grid;grid-template-columns:1fr 76px;gap:6px;margin:10px 14px 2px}
-        #cm-mate-rush-btn{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding:8px 10px;background:rgba(239,68,68,.09);border:1px solid rgba(239,68,68,.24);border-radius:999px;color:#fca5a5;font-size:11.5px;font-weight:650;cursor:pointer}
-        #cm-step-now-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:8px 8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:999px;color:#f1f5f9;font-size:11px;font-weight:650;cursor:pointer}
-        #cm-step-now-btn:hover{background:rgba(255,255,255,.1)}
+        #cm-statusbar{font-size:10.5px;font-weight:600;color:var(--cm-tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+        .cm-top-actions{display:grid;grid-template-columns:1fr 78px;gap:7px;margin:10px 14px 4px}
+        #cm-mate-rush-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:7.5px 10px;background:rgba(248,113,113,.09);border:1px solid rgba(248,113,113,.25);border-radius:10px;color:#fca5a5;font-size:11px;font-weight:650;cursor:pointer;transition:background .14s ease}
+        #cm-mate-rush-btn:hover{background:rgba(248,113,113,.15)}
+        #cm-step-now-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:7.5px 8px;background:rgba(167,139,250,.12);border:1px solid rgba(167,139,250,.28);border-radius:10px;color:#ddd6fe;font-size:11px;font-weight:650;cursor:pointer;transition:background .14s ease}
+        #cm-step-now-btn:hover{background:rgba(167,139,250,.2)}
         .cm-body{display:flex;min-height:0;margin-top:6px}
-        .cm-nav{width:68px;flex-shrink:0;background:#18191e;border-right:1px solid var(--cm-border);padding:8px 0;display:flex;flex-direction:column;gap:3px}
-        .cm-nb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px;margin:0 6px;border-radius:10px;color:var(--cm-tx3);font-size:9.5px;font-weight:600;cursor:pointer;border:none;background:transparent}
+        .cm-nav{width:64px;flex-shrink:0;background:#15161c;border-right:1px solid var(--cm-border);padding:8px 0;display:flex;flex-direction:column;gap:3px}
+        .cm-nb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px;margin:0 6px;border-radius:10px;color:var(--cm-tx3);font-size:9.5px;font-weight:600;cursor:pointer;border:none;background:transparent;transition:background .14s ease,color .14s ease}
         .cm-nb svg{width:15px;height:15px}
-        .cm-nb.on{color:#f8fafc;background:rgba(255,255,255,.08)}
-        .cm-content{flex:1;min-width:0;max-height:370px;overflow-y:auto;scrollbar-width:none}
+        .cm-nb.on{color:var(--cm-tx);background:rgba(96,165,250,.14)}
+        .cm-content{flex:1;min-width:0;max-height:366px;overflow-y:auto;scrollbar-width:none}
         .cm-content::-webkit-scrollbar{display:none}
         .cm-pane{display:none;padding:12px 13px 14px}
         .cm-pane.on{display:block}
-        .cm-sec{font-size:9.5px;font-weight:650;color:var(--cm-tx3);text-transform:uppercase;margin:11px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--cm-border)}
+        .cm-sec{font-size:9.5px;font-weight:700;letter-spacing:.4px;color:var(--cm-tx3);text-transform:uppercase;margin:11px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--cm-border)}
         .cm-sec:first-child{margin-top:0}
         .cm-profs{display:flex;flex-direction:column;gap:5px;margin-bottom:8px}
-        .cm-pc,.cm-nc{width:100%;text-align:left;background:#1a1b20;border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;cursor:pointer}
-        .cm-pc.on,.cm-nc.on{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.22)}
+        .cm-pc,.cm-nc{width:100%;text-align:left;background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;cursor:pointer;transition:border-color .14s ease,background .14s ease}
+        .cm-pc.on,.cm-nc.on{background:rgba(96,165,250,.10);border-color:rgba(96,165,250,.38)}
         .cm-pc-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
         .cm-pc-name{font-size:11px;font-weight:650;color:var(--cm-tx)}
-        .cm-pc.on .cm-pc-name,.cm-nc.on .cm-pc-name{color:#ffffff}
-        .cm-pc-tag{font-size:8.5px;font-weight:700;color:var(--cm-tx2);background:rgba(255,255,255,.06);padding:1px 6px;border-radius:999px}
-        .cm-pc-desc{font-size:10px;color:var(--cm-tx3);line-height:1.32}
-        .cm-node-reset{width:100%;margin-top:6px;background:#1e2027;border:1px solid var(--cm-border2);border-radius:999px;color:var(--cm-tx2);font-size:10.5px;font-weight:600;padding:6px 10px;cursor:pointer}
-        .cm-node-reset:hover{color:var(--cm-tx)}
+        .cm-pc-tag{font-size:8.5px;font-weight:700;color:#93c5fd;background:rgba(96,165,250,.12);padding:1px 6px;border-radius:999px}
+        .cm-pc-desc{font-size:10px;color:var(--cm-tx2);line-height:1.32}
+        .cm-node-reset{width:100%;margin-top:6px;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:10px;color:var(--cm-tx2);font-size:10.5px;font-weight:600;padding:6px 10px;cursor:pointer;transition:color .14s ease,background .14s ease}
+        .cm-node-reset:hover{color:var(--cm-tx);background:rgba(255,255,255,.08)}
         .cm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--cm-border)}
         .cm-row:last-child{border-bottom:none}
         .cm-rl{font-size:11.5px;font-weight:600;color:var(--cm-tx);display:block}
         .cm-rs{font-size:10px;color:var(--cm-tx3);display:block}
         .sw{position:relative;width:36px;height:20px;display:inline-block;flex-shrink:0}
         .sw input{opacity:0;width:0;height:0;position:absolute}
-        .sl{position:absolute;cursor:pointer;inset:0;background:#23252c;border:1px solid var(--cm-border2);border-radius:999px;transition:.16s}
+        .sl{position:absolute;cursor:pointer;inset:0;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:999px;transition:.16s}
         .sl:before{content:'';position:absolute;height:14px;width:14px;left:2px;top:2px;background:#94a3b8;border-radius:50%;transition:.16s}
-        .sw input:checked+.sl{background:rgba(59,130,246,.32);border-color:rgba(59,130,246,.65)}
+        .sw input:checked+.sl{background:rgba(96,165,250,.32);border-color:rgba(96,165,250,.7)}
         .sw input:checked+.sl:before{transform:translateX(16px);background:#f8fafc}
-        .cm-elo-wrap{background:#1a1b20;border:1px solid var(--cm-border);border-radius:10px;padding:10px 11px;margin-bottom:8px}
+        .cm-elo-wrap{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:10px 11px;margin-bottom:8px}
         .cm-elo-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px}
         .cm-elo-label{font-size:11px;font-weight:650;color:var(--cm-tx)}
         .cm-elo-tier{font-size:9.5px;color:#93c5fd;display:block;font-weight:600}
-        #cm-elo-in{width:62px;background:#141519;border:1px solid var(--cm-border2);border-radius:8px;color:var(--cm-tx);font-size:12px;font-weight:700;text-align:center;padding:3px 4px;outline:none}
+        #cm-elo-in{width:64px;background:var(--cm-bg);border:1px solid var(--cm-border2);border-radius:8px;color:var(--cm-tx);font-size:12px;font-weight:700;text-align:center;padding:3px 4px;outline:none}
         .cm-elo-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px}
-        .cm-ep{background:#141519;border:1px solid var(--cm-border);border-radius:999px;color:var(--cm-tx2);font-size:9.5px;font-weight:600;padding:4px 2px;cursor:pointer}
-        input[type=range]{width:100%;height:3px;cursor:pointer;-webkit-appearance:none;appearance:none;background:linear-gradient(to right,#e2e8f0 0%,#e2e8f0 var(--pct,0%),#262830 var(--pct,0%),#262830 100%);border-radius:999px;outline:none;touch-action:none;display:block}
-        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#f8fafc;border:2px solid #141519;cursor:pointer}
+        .cm-ep{background:var(--cm-bg);border:1px solid var(--cm-border);border-radius:8px;color:var(--cm-tx2);font-size:9.5px;font-weight:650;padding:4px 2px;cursor:pointer;transition:border-color .14s ease,color .14s ease}
+        .cm-ep:hover{border-color:rgba(96,165,250,.4);color:var(--cm-tx)}
+        input[type=range]{width:100%;height:3px;cursor:pointer;-webkit-appearance:none;appearance:none;background:linear-gradient(to right,#60a5fa 0%,#60a5fa var(--pct,0%),#242630 var(--pct,0%),#242630 100%);border-radius:999px;outline:none;touch-action:none;display:block}
+        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#f8fafc;border:2px solid #60a5fa;cursor:pointer}
         .cm-slr{padding:7px 0;border-bottom:1px solid var(--cm-border)}
         .cm-slr:last-child{border-bottom:none}
         .cm-slr-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
         .cm-slr-lbl{font-size:11px;font-weight:600;color:var(--cm-tx)}
         .cm-slr-val{font-size:11px;font-weight:700;color:#e2e8f0}
-        .cm-pace{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:7px}
-        .cm-pb{background:#1a1b20;border:1px solid var(--cm-border);border-radius:999px;color:var(--cm-tx3);font-size:10.5px;font-weight:650;padding:6px 4px;cursor:pointer}
-        .cm-pb.on{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.22);color:#ffffff}
-        .cm-box{background:#1a1b20;border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;font-size:10px;color:var(--cm-tx3);margin-bottom:5px}
-        .cm-box-h{font-size:10.5px;font-weight:650;color:var(--cm-tx2);margin-bottom:3px}
-        .cm-stat{font-size:10.5px;font-weight:700;color:#e2e8f0}
-        .cm-foot{padding:8px 14px;border-top:1px solid var(--cm-border);font-size:9.5px;color:var(--cm-tx3);text-align:center;background:#1a1b20}
+        .cm-pace{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}
+        .cm-pb{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:9px;color:var(--cm-tx3);font-size:10.5px;font-weight:650;padding:6px 4px;cursor:pointer}
+        .cm-pb.on{background:rgba(96,165,250,.14);border-color:rgba(96,165,250,.38);color:var(--cm-tx)}
+        .cm-box{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;font-size:10px;color:var(--cm-tx2);margin-bottom:6px}
+        .cm-box-h{font-size:10.5px;font-weight:650;color:var(--cm-tx);margin-bottom:3px}
+        .cm-stat{font-size:10.5px;font-weight:700;color:var(--cm-tx)}
+        .cm-foot{padding:8px 14px;border-top:1px solid var(--cm-border);font-size:9.5px;color:var(--cm-tx3);text-align:center;background:var(--cm-surf)}
       `;
       (document.head || document.documentElement).appendChild(S);
 
@@ -2691,7 +2650,7 @@
         <div class="cm-hd">
           <div class="cm-brand">
             <span class="cm-brand-name">ChessMint</span>
-            <span class="cm-badge">PRO</span>
+            <span class="cm-badge vio">V14</span>
             <span class="cm-badge" id="cm-eng-count">INIT</span>
           </div>
           <button id="cm-mini-btn" class="cm-pill-btn" type="button" title="Minimize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -2718,8 +2677,8 @@
               <div class="cm-row"><div><span class="cm-rl">Engine</span><span class="cm-rs">Dual worker analysis loop</span></div><label class="sw"><input type="checkbox" id="cm-eng"><span class="sl"></span></label></div>
               <div class="cm-sec">Profile</div>
               <div class="cm-profs">
-                <button type="button" class="cm-pc on" data-prof="human"><div class="cm-pc-h"><span class="cm-pc-name">Human Priority</span><span class="cm-pc-tag">SUPER SAFE</span></div><div class="cm-pc-desc">Safe mode, natural miss 1–4 sesuai Elo</div></button>
-                <button type="button" class="cm-pc" data-prof="stockfish"><div class="cm-pc-h"><span class="cm-pc-name">Stockfish</span><span class="cm-pc-tag">ELO ENGINE</span></div><div class="cm-pc-desc">Engine murni, ikuti Target Elo 100–3600</div></button>
+                <button type="button" class="cm-pc on" data-prof="human"><div class="cm-pc-h"><span class="cm-pc-name">Human Priority</span><span class="cm-pc-tag">SAFE</span></div><div class="cm-pc-desc">Safe mode, natural miss 1–4 sesuai Elo</div></button>
+                <button type="button" class="cm-pc" data-prof="stockfish"><div class="cm-pc-h"><span class="cm-pc-name">Stockfish</span><span class="cm-pc-tag">ELO</span></div><div class="cm-pc-desc">Engine murni, ikuti Target Elo 100–3600</div></button>
                 <button type="button" class="cm-pc" data-prof="full"><div class="cm-pc-h"><span class="cm-pc-name">Full Mode</span><span class="cm-pc-tag">MAX 3600</span></div><div class="cm-pc-desc">Anti miss, anti blunder, anti celah raja</div></button>
               </div>
               <div class="cm-sec">Target Elo</div>
@@ -2745,7 +2704,7 @@
             </div>
             <div class="cm-pane" data-p="node">
               <div class="cm-sec">Engine Node Presets</div>
-              <div class="cm-box"><div class="cm-box-h">Status Node</div><span class="cm-stat" id="cm-node-active-lbl">Off (Standard Mode)</span></div>
+              <div class="cm-box"><div class="cm-box-h">Mode Aktif</div><span class="cm-stat" id="cm-node-active-lbl">Standard Mode</span></div>
               <div class="cm-profs">${nodeButtonsHtml}</div>
               <button type="button" class="cm-node-reset" id="cm-node-clear">Kembali ke Mode Standar</button>
             </div>
@@ -2774,9 +2733,9 @@
             </div>
             <div class="cm-pane" data-p="info">
               <div class="cm-sec">Dual Engine</div>
-              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Node lock stabil tanpa pindah sendiri, Mate Rush persisten sampai skakmat, dan anti-overlap jadwal auto move.</div>
+              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Dual worker Stockfish dengan node lock, Mate Rush persisten, dan proteksi anti-overlap.</div>
               <div class="cm-sec">FEN &amp; UI</div>
-              <div class="cm-box">Pelacakan rokade &amp; en passant, anti-drag, Step Now instan, simpan localStorage, dan bersih saat re-inject.<br><button type="button" class="cm-node-reset" id="cm-reset-ui-btn">Reset Posisi Pill &amp; Panel</button></div>
+              <div class="cm-box">Pelacakan rokade &amp; en passant, anti-drag, Step Now instan, dan penyimpanan otomatis.<br><button type="button" class="cm-node-reset" id="cm-reset-ui-btn">Reset Posisi Pill &amp; Panel</button></div>
             </div>
           </div>
         </div>
@@ -2989,7 +2948,7 @@
   function init() {
     buildUI();
     initEngines().catch(() => {});
-    log('Ready v13 — Node Lock + Persistent Mate Rush');
+    log('Ready v14 — Optimized UI & Engine');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
