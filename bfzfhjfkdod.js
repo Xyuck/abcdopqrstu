@@ -1,10 +1,17 @@
 (function () {
-  const STORAGE_KEY = 'chessmint_pro_state_v15';
+  const STORAGE_KEY = 'lawchess_state_v16';
+  const EXT_VERSION = 'v16.0';
+  const RELEASE_DATE = '4 Desember 2026';
+  const DEV_NAME = 'XLaw (@nullxpointer)';
+  const TG_URL = 'https://t.me/nfleep';
 
+  if (typeof window.__lawchess_cleanup === 'function') {
+    try { window.__lawchess_cleanup(); } catch (e) {}
+  }
   if (typeof window.__chessmintpro_cleanup === 'function') {
     try { window.__chessmintpro_cleanup(); } catch (e) {}
   }
-  window.__chessmintpro_loaded = true;
+  window.__lawchess_loaded = true;
 
   const SAFE_MIN = 1200, SAFE_MAX = 6500, COOLDOWN = 1100;
   const FULL_MIN_DELAY = 420, FULL_MAX_DELAY = 800, FULL_COOLDOWN = 240;
@@ -72,7 +79,6 @@
     },
   };
 
-  // Alien Gambit line: 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 4.Ng5 d5 5.exd5 Nxd5 6.Nxf7 Kxf7 7.Qf3+ Ke6 8.Nc3 ...
   const ALIEN_GAMBIT_MOVES = [
     { board: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR', move: 'e2e4', label: 'Alien 1.e4' },
     { board: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR', move: 'g1f3', label: 'Alien 2.Nf3' },
@@ -98,8 +104,8 @@
     antiBlunder: true,
     showEnemy: true,
     alienGambit: false,
-    myColorHex: '#60a5fa',
-    enemyColorHex: '#c084fc',
+    myColorHex: '#a78bfa',
+    enemyColorHex: '#60a5fa',
     delayMin: 1600,
     delayMax: 3200,
     missLevel: 4,
@@ -116,7 +122,7 @@
 
   function loadSavedState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('chessmint_pro_state_v14') || localStorage.getItem('chessmint_pro_state_v13');
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('chessmint_pro_state_v16') || localStorage.getItem('chessmint_pro_state_v15');
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.cfg && typeof parsed.cfg === 'object') {
@@ -126,8 +132,8 @@
           }
         });
         CFG.mateRush = false;
-        CFG.myColorHex = sanitizeHex(CFG.myColorHex, '#60a5fa');
-        CFG.enemyColorHex = sanitizeHex(CFG.enemyColorHex, '#c084fc');
+        CFG.myColorHex = sanitizeHex(CFG.myColorHex, '#a78bfa');
+        CFG.enemyColorHex = sanitizeHex(CFG.enemyColorHex, '#60a5fa');
         if (CFG.nodePreset && !NODE_PRESETS[CFG.nodePreset]) CFG.nodePreset = null;
         if (!PROFILES[CFG.profile]) CFG.profile = 'human';
         if (!PACE[CFG.pace]) CFG.pace = 'medium';
@@ -140,8 +146,8 @@
 
   function saveState() {
     try {
-      const pill = document.getElementById('cm-pill');
-      const panel = document.getElementById('cm-panel');
+      const pill = document.getElementById('lc-pill');
+      const panel = document.getElementById('lc-panel');
       const pos = {
         pill: pill && pill.style.left ? { left: pill.style.left, top: pill.style.top } : savedUiPos.pill,
         panel: panel && panel.style.left ? { left: panel.style.left, top: panel.style.top } : savedUiPos.panel,
@@ -150,8 +156,8 @@
       const cfgCopy = {
         ...CFG,
         mateRush: false,
-        myColorHex: sanitizeHex(CFG.myColorHex, '#60a5fa'),
-        enemyColorHex: sanitizeHex(CFG.enemyColorHex, '#c084fc'),
+        myColorHex: sanitizeHex(CFG.myColorHex, '#a78bfa'),
+        enemyColorHex: sanitizeHex(CFG.enemyColorHex, '#60a5fa'),
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ cfg: cfgCopy, uiPos: pos }));
     } catch (e) {}
@@ -225,29 +231,29 @@
   function updateTelemetryMeta(depthVal, winPctVal) {
     if (typeof depthVal === 'number' && depthVal > 0) lastReachedDepth = depthVal;
     if (winPctVal) lastWinPct = String(winPctVal);
-    const dEl = document.getElementById('cm-meta-depth');
-    const wEl = document.getElementById('cm-meta-win');
+    const dEl = document.getElementById('lc-meta-depth');
+    const wEl = document.getElementById('lc-meta-win');
     if (dEl) dEl.textContent = lastReachedDepth > 0 ? `D${lastReachedDepth}` : '—';
     if (wEl) wEl.textContent = `${lastWinPct}%`;
   }
 
   function showToast(msg, type = 'info', duration = 2200) {
-    let container = document.getElementById('cm-toast-container');
+    let container = document.getElementById('lc-toast-container');
     if (!container) {
       container = document.createElement('div');
-      container.id = 'cm-toast-container';
-      container.style.cssText = 'position:fixed;bottom:72px;left:50%;transform:translateX(-50%);z-index:2147483645;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;max-width:92vw';
+      container.id = 'lc-toast-container';
+      container.style.cssText = 'position:fixed;bottom:72px;left:50%;transform:translate3d(-50%,0,0);z-index:2147483645;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;max-width:92vw';
       (document.body || document.documentElement).appendChild(container);
     }
     const colors = {
-      blunder:    { bg: '#221115', border: 'rgba(248,113,113,.32)', text: '#fca5a5', dot: '#f87171', label: 'BLUNDER' },
-      mistake:    { bg: '#21170b', border: 'rgba(251,191,36,.30)', text: '#fcd34d', dot: '#fbbf24', label: 'MISTAKE' },
-      inaccuracy: { bg: '#1e1c0c', border: 'rgba(250,204,21,.26)', text: '#fde047', dot: '#facc15', label: 'INACCURACY' },
-      good:       { bg: '#0d1e18', border: 'rgba(52,211,153,.28)', text: '#6ee7b7', dot: '#34d399', label: 'GOOD' },
-      best:       { bg: '#101827', border: 'rgba(96,165,250,.32)', text: '#93c5fd', dot: '#60a5fa', label: 'BEST' },
+      blunder:    { bg: '#221116', border: 'rgba(248,113,113,.32)', text: '#fca5a5', dot: '#f87171', label: 'BLUNDER' },
+      mistake:    { bg: '#21180c', border: 'rgba(251,191,36,.30)', text: '#fcd34d', dot: '#fbbf24', label: 'MISTAKE' },
+      inaccuracy: { bg: '#1e1c0e', border: 'rgba(250,204,21,.26)', text: '#fde047', dot: '#facc15', label: 'INACCURACY' },
+      good:       { bg: '#0e1e19', border: 'rgba(52,211,153,.28)', text: '#6ee7b7', dot: '#34d399', label: 'GOOD' },
+      best:       { bg: '#161326', border: 'rgba(167,139,250,.34)', text: '#ddd6fe', dot: '#a78bfa', label: 'BEST' },
       mate:       { bg: '#191229', border: 'rgba(167,139,250,.35)', text: '#c4b5fd', dot: '#a78bfa', label: 'MATE' },
-      info:       { bg: '#16171d', border: 'rgba(255,255,255,.10)', text: '#cbd5e1', dot: '#94a3b8', label: '' },
-      rush:       { bg: '#221115', border: 'rgba(248,113,113,.38)', text: '#fca5a5', dot: '#f87171', label: 'RUSH' },
+      info:       { bg: '#14151b', border: 'rgba(255,255,255,.10)', text: '#cbd5e1', dot: '#94a3b8', label: '' },
+      rush:       { bg: '#221116', border: 'rgba(248,113,113,.38)', text: '#fca5a5', dot: '#f87171', label: 'RUSH' },
     };
     const c = colors[type] || colors.info;
     const toast = document.createElement('div');
@@ -479,7 +485,7 @@
     if (slot === 'main') {
       clearTimeout(reinitMainTmr);
       reinitMainTmr = setTimeout(async () => {
-        if (engMain || !window.__chessmintpro_loaded) return;
+        if (engMain || !window.__lawchess_loaded) return;
         try {
           const w1 = await createWorkerFromUrl(ENGINE_URLS[0]);
           w1.onmessage = onMainMsg;
@@ -495,7 +501,7 @@
     } else if (slot === 'sec') {
       clearTimeout(reinitSecTmr);
       reinitSecTmr = setTimeout(async () => {
-        if (engSec || !window.__chessmintpro_loaded) return;
+        if (engSec || !window.__lawchess_loaded) return;
         try {
           const w2 = await createWorkerFromUrl(ENGINE_URLS[1]);
           w2.onmessage = onSecMsg;
@@ -546,7 +552,7 @@
   }
 
   function updateEngineBadge() {
-    const el = document.getElementById('cm-eng-count');
+    const el = document.getElementById('lc-eng-count');
     if (!el) return;
     const count = (engMain ? 1 : 0) + (engSec && engSec !== engMain ? 1 : 0);
     el.textContent = count === 2 ? '2X ENGINE' : count === 1 ? '1X ENGINE' : 'FALLBACK';
@@ -938,12 +944,12 @@
     mateRushTargetFen = '';
     CFG.mateRush = true;
     CFG.autoMove = true;
-    const amEl = document.getElementById('cm-am');
+    const amEl = document.getElementById('lc-am');
     if (amEl) amEl.checked = true;
 
     if (!running) {
       startLoop();
-      const engEl = document.getElementById('cm-eng');
+      const engEl = document.getElementById('lc-eng');
       if (engEl) engEl.checked = true;
     }
 
@@ -961,7 +967,7 @@
   }
 
   function updateMateRushButton(active, mateIn) {
-    const btn = document.getElementById('cm-mate-rush-btn');
+    const btn = document.getElementById('lc-mate-rush-btn');
     if (!btn) return;
     if (active && mateIn > 0) {
       btn.textContent = `Mate Rush · M${mateIn} (Stop)`;
@@ -1695,13 +1701,13 @@
   function isMyTurn(fen) { return Boolean(fen) && getTurn(fen) === myColor(); }
 
   function ensureHighlightStyle() {
-    if (document.getElementById('cm-hl-style')) return;
+    if (document.getElementById('lc-hl-style')) return;
     const st = document.createElement('style');
-    st.id = 'cm-hl-style';
+    st.id = 'lc-hl-style';
     st.textContent = `
-      .cm-hl-layer{position:absolute;pointer-events:none;overflow:visible}
-      .cm-hl-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;will-change:transform}
-      .cm-hl-pct{position:absolute;transform:translate(-50%,-100%);background:#16171d;color:#f8fafc;border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:1px 6px;font:700 10px/1.25 system-ui,-apple-system,sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+      .lc-hl-layer{position:absolute;pointer-events:none;overflow:visible}
+      .lc-hl-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;will-change:transform}
+      .lc-hl-pct{position:absolute;transform:translate(-50%,-100%);background:#14151b;color:#f8fafc;border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:1px 6px;font:700 10px/1.25 system-ui,-apple-system,sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.4)}
     `;
     (document.head || document.documentElement).appendChild(st);
   }
@@ -1721,17 +1727,17 @@
     ensureHighlightStyle();
     const host = getArrowHost(board);
     if (!host) return null;
-    let layer = host.querySelector('.cm-hl-layer');
+    let layer = host.querySelector('.lc-hl-layer');
     if (!layer || !layer.isConnected) {
       layer = document.createElement('div');
-      layer.className = 'cm-hl-layer';
+      layer.className = 'lc-hl-layer';
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.classList.add('cm-hl-svg');
+      svg.classList.add('lc-hl-svg');
       layer.appendChild(svg);
       host.appendChild(layer);
-    } else if (!layer.querySelector('.cm-hl-svg')) {
+    } else if (!layer.querySelector('.lc-hl-svg')) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.classList.add('cm-hl-svg');
+      svg.classList.add('lc-hl-svg');
       layer.appendChild(svg);
     }
     const bRect = board.getBoundingClientRect(), hRect = host.getBoundingClientRect();
@@ -1745,7 +1751,7 @@
     layer.style.width = W + 'px';
     layer.style.height = H + 'px';
     layer.style.zIndex = '9999';
-    return { layer, svg: layer.querySelector('.cm-hl-svg'), W, H, left, top };
+    return { layer, svg: layer.querySelector('.lc-hl-svg'), W, H, left, top };
   }
 
   function requestOverlaySync() {
@@ -1773,7 +1779,7 @@
       boardMutObs = new MutationObserver(() => {
         if (!running) return;
         const host = getArrowHost(board);
-        const layerMissing = !(host && host.querySelector('.cm-hl-layer'));
+        const layerMissing = !(host && host.querySelector('.lc-hl-layer'));
         if (layerMissing) requestOverlaySync();
       });
       const target = getArrowHost(board) || board;
@@ -1795,12 +1801,12 @@
     if (!ctx || !ctx.svg) return;
     if (type === 'all') {
       ctx.svg.innerHTML = '';
-      ctx.layer.querySelectorAll('.cm-hl-pct').forEach(el => el.remove());
+      ctx.layer.querySelectorAll('.lc-hl-pct').forEach(el => el.remove());
     } else if (type === 'best') {
-      ctx.svg.querySelectorAll('.cm-best-path').forEach(el => el.remove());
-      ctx.layer.querySelectorAll('.cm-hl-pct').forEach(el => el.remove());
+      ctx.svg.querySelectorAll('.lc-best-path').forEach(el => el.remove());
+      ctx.layer.querySelectorAll('.lc-hl-pct').forEach(el => el.remove());
     } else if (type === 'enemy') {
-      ctx.svg.querySelectorAll('.cm-enemy-path').forEach(el => el.remove());
+      ctx.svg.querySelectorAll('.lc-enemy-path').forEach(el => el.remove());
     }
   }
 
@@ -1844,8 +1850,8 @@
     const mineTurn = isMyTurn(fen);
     const bestMv = (mineTurn && bResult && bResult.mv) ? bResult.mv : '';
     const bestPct = (mineTurn && bResult && bResult.info) ? (bResult.info.winPct || '') : '';
-    const myCol = mateRushActive ? '#f87171' : sanitizeHex(CFG.myColorHex, '#60a5fa');
-    const oppCol = sanitizeHex(CFG.enemyColorHex, '#c084fc');
+    const myCol = mateRushActive ? '#f87171' : sanitizeHex(CFG.myColorHex, '#a78bfa');
+    const oppCol = sanitizeHex(CFG.enemyColorHex, '#60a5fa');
     const enemyList = (CFG.showEnemy && Array.isArray(lastEnemyMoves))
       ? lastEnemyMoves.slice(0, Math.max(1, Math.min(5, CFG.multiPV || 3)))
       : [];
@@ -1863,23 +1869,23 @@
       const alpha = i === 0 ? 0.78 : i === 1 ? 0.48 : 0.30;
       const pFrom = buildCornerPaths(l.move.slice(0, 2), W, H, isFlipped());
       const pTo = buildCornerPaths(l.move.slice(2, 4), W, H, isFlipped());
-      if (pFrom) svgHtml += `<path class="cm-enemy-path" d="${pFrom}" stroke="${oppCol}" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${(alpha * 0.65).toFixed(2)}"/>`;
-      if (pTo) svgHtml += `<path class="cm-enemy-path" d="${pTo}" stroke="${oppCol}" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${alpha.toFixed(2)}"/>`;
+      if (pFrom) svgHtml += `<path class="lc-enemy-path" d="${pFrom}" stroke="${oppCol}" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${(alpha * 0.65).toFixed(2)}"/>`;
+      if (pTo) svgHtml += `<path class="lc-enemy-path" d="${pTo}" stroke="${oppCol}" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${alpha.toFixed(2)}"/>`;
     });
 
-    layer.querySelectorAll('.cm-hl-pct').forEach(el => el.remove());
+    layer.querySelectorAll('.lc-hl-pct').forEach(el => el.remove());
     if (bestMv && bestMv.length >= 4) {
       const pFrom = buildCornerPaths(bestMv.slice(0, 2), W, H, isFlipped());
       const pTo = buildCornerPaths(bestMv.slice(2, 4), W, H, isFlipped());
-      if (pFrom) svgHtml += `<path class="cm-best-path" d="${pFrom}" stroke="${myCol}" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.70"/>`;
-      if (pTo) svgHtml += `<path class="cm-best-path" d="${pTo}" stroke="${myCol}" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.98"/>`;
+      if (pFrom) svgHtml += `<path class="lc-best-path" d="${pFrom}" stroke="${myCol}" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.70"/>`;
+      if (pTo) svgHtml += `<path class="lc-best-path" d="${pTo}" stroke="${myCol}" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.98"/>`;
 
       if (bestPct) {
         const fc = FILE_MAP[bestMv[2].toLowerCase()], fr = parseInt(bestMv[3], 10);
         if (fc && fr) {
           const { x, y, sw } = sqTopLeft(fc, fr, W, H, isFlipped());
           const badge = document.createElement('div');
-          badge.className = 'cm-hl-pct';
+          badge.className = 'lc-hl-pct';
           badge.style.left = Math.round(x + sw / 2) + 'px';
           badge.style.top = Math.max(12, Math.round(y + sw * 0.04)) + 'px';
           badge.style.borderColor = myCol;
@@ -1986,13 +1992,13 @@
     try {
       if (board.shadowRoot && typeof board.shadowRoot.elementFromPoint === 'function') {
         const sEl = board.shadowRoot.elementFromPoint(x, y);
-        if (sEl && !sEl.closest('.cm-hl-layer')) target = sEl;
+        if (sEl && !sEl.closest('.lc-hl-layer')) target = sEl;
       }
     } catch (e) {}
     if (target === board) {
       try {
         const dEl = document.elementFromPoint(x, y);
-        if (dEl && !dEl.closest('.cm-hl-layer')) target = dEl;
+        if (dEl && !dEl.closest('.lc-hl-layer')) target = dEl;
       } catch (e) {}
     }
     const base = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: 1, view: window };
@@ -2119,7 +2125,7 @@
   function stepNow() {
     if (!running) {
       startLoop();
-      const engEl = document.getElementById('cm-eng');
+      const engEl = document.getElementById('lc-eng');
       if (engEl) engEl.checked = true;
     }
     const b = getBoard();
@@ -2348,9 +2354,9 @@
     tick();
     loopIv = setInterval(tick, getLoopMs());
     setStatus(mateRushActive ? 'Mate Rush' : 'Active');
-    const pBtn = document.getElementById('cm-pill-pause');
+    const pBtn = document.getElementById('lc-pill-pause');
     if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="3.6" height="14" rx="1"/><rect x="14.4" y="5" width="3.6" height="14" rx="1"/></svg>';
-    const d = document.getElementById('cm-pill-dot');
+    const d = document.getElementById('lc-pill-dot');
     if (d) d.classList.add('on');
   }
 
@@ -2379,13 +2385,13 @@
     lastOverlaySig = '';
     prevBestScoreForUs = null;
     atkCacheKey = '';
-    document.querySelectorAll('.cm-hl-layer').forEach(e => e.remove());
+    document.querySelectorAll('.lc-hl-layer').forEach(e => e.remove());
     if (engMain) { try { engMain.postMessage('stop'); } catch (e) {} }
     if (engSec) { try { engSec.postMessage('stop'); } catch (e) {} }
     setStatus(mateRushActive ? 'Rush Paused' : 'Paused');
-    const pBtn = document.getElementById('cm-pill-pause');
+    const pBtn = document.getElementById('lc-pill-pause');
     if (pBtn) pBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="7,5 19,12 7,19"/></svg>';
-    const d = document.getElementById('cm-pill-dot');
+    const d = document.getElementById('lc-pill-dot');
     if (d) d.classList.remove('on');
   }
 
@@ -2396,8 +2402,8 @@
   }
 
   function updatePillEval(mv, score, isMate, mateIn) {
-    const pillText = document.getElementById('cm-pill-text');
-    const evalEl = document.getElementById('cm-eval');
+    const pillText = document.getElementById('lc-pill-text');
+    const evalEl = document.getElementById('lc-eval');
     const scStr = isMate ? `M${mateIn}` : score > 900 ? 'M#' : score < -900 ? '-M#' : (score >= 0 ? '+' : '') + score.toFixed(2);
     const mvStr = formatMoveLabel(mv);
     if (pillText) pillText.textContent = mvStr === '—' ? scStr : `${mvStr} · ${scStr}`;
@@ -2405,21 +2411,21 @@
       evalEl.textContent = scStr;
       evalEl.style.color = score > 0.3 ? CFG.myColorHex : score < -0.3 ? CFG.enemyColorHex : '#e2e8f0';
     }
-    clampFloatingToViewport(document.getElementById('cm-pill'));
+    clampFloatingToViewport(document.getElementById('lc-pill'));
   }
 
   function setStatus(msg) {
-    const sb = document.getElementById('cm-statusbar');
+    const sb = document.getElementById('lc-statusbar');
     if (sb) sb.textContent = msg;
-    const pt = document.getElementById('cm-pill-text');
+    const pt = document.getElementById('lc-pill-text');
     if (pt && (!running || msg === 'Paused' || msg === 'Rush Paused' || msg === 'Opp turn' || msg === 'No board')) {
       pt.textContent = msg;
     }
-    clampFloatingToViewport(document.getElementById('cm-pill'));
+    clampFloatingToViewport(document.getElementById('lc-pill'));
   }
 
   function clampFloatingToViewport(el) {
-    if (!el) return;
+    if (!el || el.dataset.dragging === '1') return;
     const rect = el.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const pad = 6;
@@ -2431,53 +2437,53 @@
       el.style.left = Math.round(clampedLeft) + 'px';
       el.style.top = Math.round(clampedTop) + 'px';
       el.style.right = 'auto';
-      el.style.transform = 'none';
+      el.style.transform = 'translate3d(0,0,0)';
     }
   }
 
   function resetFloatingPositions() {
-    const pill = document.getElementById('cm-pill');
-    const panel = document.getElementById('cm-panel');
+    const pill = document.getElementById('lc-pill');
+    const panel = document.getElementById('lc-panel');
     savedUiPos = { pill: null, panel: null };
     if (pill) {
       pill.style.left = '50%';
       pill.style.top = '14px';
       pill.style.right = 'auto';
       pill.style.bottom = 'auto';
-      pill.style.transform = 'translateX(-50%)';
+      pill.style.transform = 'translate3d(-50%,0,0)';
     }
     if (panel) {
       panel.style.left = '50%';
       panel.style.top = '66px';
       panel.style.right = 'auto';
       panel.style.bottom = 'auto';
-      panel.style.transform = panel.classList.contains('on') ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(-6px)';
+      panel.style.transform = panel.classList.contains('on') ? 'translate3d(-50%,0,0)' : 'translate3d(-50%,-6px,0)';
     }
     saveState();
     showToast('Posisi UI di-reset', 'info', 1400);
   }
 
   function syncColorUI() {
-    CFG.myColorHex = sanitizeHex(CFG.myColorHex, '#60a5fa');
-    CFG.enemyColorHex = sanitizeHex(CFG.enemyColorHex, '#c084fc');
-    const myInput = document.getElementById('cm-my-color');
-    const enInput = document.getElementById('cm-en-color');
-    const myHexLbl = document.getElementById('cm-my-color-hex');
-    const enHexLbl = document.getElementById('cm-en-color-hex');
+    CFG.myColorHex = sanitizeHex(CFG.myColorHex, '#a78bfa');
+    CFG.enemyColorHex = sanitizeHex(CFG.enemyColorHex, '#60a5fa');
+    const myInput = document.getElementById('lc-my-color');
+    const enInput = document.getElementById('lc-en-color');
+    const myHexLbl = document.getElementById('lc-my-color-hex');
+    const enHexLbl = document.getElementById('lc-en-color-hex');
     if (myInput) myInput.value = CFG.myColorHex;
     if (enInput) enInput.value = CFG.enemyColorHex;
     if (myHexLbl) myHexLbl.textContent = CFG.myColorHex.toUpperCase();
     if (enHexLbl) enHexLbl.textContent = CFG.enemyColorHex.toUpperCase();
-    document.querySelectorAll('.cm-swatch-my').forEach(btn => {
+    document.querySelectorAll('.lc-swatch-my').forEach(btn => {
       btn.classList.toggle('on', btn.dataset.col && btn.dataset.col.toLowerCase() === CFG.myColorHex.toLowerCase());
     });
-    document.querySelectorAll('.cm-swatch-en').forEach(btn => {
+    document.querySelectorAll('.lc-swatch-en').forEach(btn => {
       btn.classList.toggle('on', btn.dataset.col && btn.dataset.col.toLowerCase() === CFG.enemyColorHex.toLowerCase());
     });
   }
 
   function setColorValue(target, hexVal) {
-    const clean = sanitizeHex(hexVal, target === 'my' ? '#60a5fa' : '#c084fc');
+    const clean = sanitizeHex(hexVal, target === 'my' ? '#a78bfa' : '#60a5fa');
     if (target === 'my') CFG.myColorHex = clean;
     else CFG.enemyColorHex = clean;
     saveState();
@@ -2490,8 +2496,8 @@
     const np = getActiveNodePreset();
     const activeElo = getActiveElo();
     const locked = CFG.profile === 'full' || mateRushActive || Boolean(np);
-    const eloSlider = document.getElementById('cm-elo-r'), eloInput = document.getElementById('cm-elo-in');
-    const eloTier = document.getElementById('cm-elo-tier'), eloBox = document.getElementById('cm-elo-box');
+    const eloSlider = document.getElementById('lc-elo-r'), eloInput = document.getElementById('lc-elo-in');
+    const eloTier = document.getElementById('lc-elo-tier'), eloBox = document.getElementById('lc-elo-box');
     if (eloSlider) {
       eloSlider.value = String(activeElo);
       eloSlider.disabled = locked;
@@ -2514,10 +2520,10 @@
   }
 
   function syncNodeUI() {
-    document.querySelectorAll('.cm-nc').forEach(c => {
+    document.querySelectorAll('.lc-nc').forEach(c => {
       c.classList.toggle('on', Boolean(CFG.nodePreset && c.dataset.node === CFG.nodePreset));
     });
-    const st = document.getElementById('cm-node-active-lbl');
+    const st = document.getElementById('lc-node-active-lbl');
     const np = getActiveNodePreset();
     const alienTag = isAlienGambitEnabled() ? ' · Alien Gambit' : '';
     if (st) {
@@ -2526,19 +2532,19 @@
       else if (mateRushActive) st.textContent = `Standard · Mate Rush 3600${alienTag}`;
       else st.textContent = `Standard Mode${alienTag}`;
     }
-    const agEl = document.getElementById('cm-alien');
+    const agEl = document.getElementById('lc-alien');
     if (agEl) agEl.checked = isAlienGambitEnabled();
   }
 
   function syncProfileUI() {
-    document.querySelectorAll('.cm-pc').forEach(c => c.classList.toggle('on', c.dataset.prof === CFG.profile));
-    const missWrap = document.getElementById('cm-miss-wrap');
+    document.querySelectorAll('.lc-pc').forEach(c => c.classList.toggle('on', c.dataset.prof === CFG.profile));
+    const missWrap = document.getElementById('lc-miss-wrap');
     if (missWrap) missWrap.style.display = CFG.profile === 'human' ? 'block' : 'none';
-    const abRow = document.getElementById('cm-ab-row');
+    const abRow = document.getElementById('lc-ab-row');
     if (abRow) {
       if (CFG.profile === 'full') {
         CFG.antiBlunder = true;
-        const abEl = document.getElementById('cm-ab');
+        const abEl = document.getElementById('lc-ab');
         if (abEl) abEl.checked = true;
       }
       abRow.style.opacity = CFG.profile === 'full' ? '0.55' : '1';
@@ -2581,7 +2587,7 @@
       CFG.nodePreset = key;
       CFG.antiBlunder = Boolean(np.antiBlunder);
       CFG.alienGambit = Boolean(np.alienGambit);
-      const abEl = document.getElementById('cm-ab');
+      const abEl = document.getElementById('lc-ab');
       if (abEl) abEl.checked = CFG.antiBlunder;
       saveState();
       syncProfileUI();
@@ -2601,7 +2607,7 @@
   function syncDelays() {
     clampDelay();
     const np = getActiveNodePreset();
-    const fields = { delayMin: 'cm-mn', delayMax: 'cm-mx' }, labels = { delayMin: 'cm-mnv', delayMax: 'cm-mxv' };
+    const fields = { delayMin: 'lc-mn', delayMax: 'lc-mx' }, labels = { delayMin: 'lc-mnv', delayMax: 'lc-mxv' };
     for (const [k, id] of Object.entries(fields)) {
       const el = document.getElementById(id);
       if (el) el.value = String(np ? (k === 'delayMin' ? np.delayMin : np.delayMax) : CFG[k]);
@@ -2610,7 +2616,7 @@
       const el = document.getElementById(id);
       if (el) el.textContent = (np ? (k === 'delayMin' ? np.delayMin : np.delayMax) : CFG[k]) + 'ms';
     }
-    const ri = document.getElementById('cm-ri');
+    const ri = document.getElementById('lc-ri');
     if (ri) {
       ri.textContent = mateRushActive
         ? 'Mate Rush: 80–210ms'
@@ -2623,10 +2629,10 @@
   }
 
   function syncPace() {
-    document.querySelectorAll('.cm-pb').forEach(b => b.classList.toggle('on', !CFG.nodePreset && b.dataset.p === CFG.pace));
+    document.querySelectorAll('.lc-pb').forEach(b => b.classList.toggle('on', !CFG.nodePreset && b.dataset.p === CFG.pace));
     const p = PACE[CFG.pace] || PACE.medium;
     const np = getActiveNodePreset();
-    const pi = document.getElementById('cm-pi');
+    const pi = document.getElementById('lc-pi');
     if (pi) {
       pi.textContent = mateRushActive
         ? 'Mate Rush (80–210ms)'
@@ -2672,36 +2678,77 @@
 
   function makeDraggable(el, handle) {
     if (!el || !handle) return;
-    let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+    let dragging = false, rafDragId = 0;
+    let startX = 0, startY = 0, origLeft = 0, origTop = 0, curDx = 0, curDy = 0;
+
+    const applyGpuOffset = () => {
+      rafDragId = 0;
+      if (!dragging) return;
+      el.style.transform = `translate3d(${Math.round(curDx)}px,${Math.round(curDy)}px,0)`;
+    };
+
     const onDown = (e) => {
-      if (e.target.closest('button, input')) return;
+      if (e.target.closest('button, input, a')) return;
+      if (e.type === 'mousedown' && e.button !== 0) return;
       const pt = e.touches ? e.touches[0] : e;
       const rect = el.getBoundingClientRect();
       dragging = true;
-      startX = pt.clientX; startY = pt.clientY;
-      origLeft = rect.left; origTop = rect.top;
-      el.style.left = origLeft + 'px'; el.style.top = origTop + 'px';
-      el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.transform = 'none';
+      el.dataset.dragging = '1';
+      el.classList.add('lc-dragging');
+      startX = pt.clientX;
+      startY = pt.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      curDx = 0;
+      curDy = 0;
+      el.style.left = Math.round(origLeft) + 'px';
+      el.style.top = Math.round(origTop) + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+      el.style.transform = 'translate3d(0,0,0)';
+      if (e.cancelable) e.preventDefault();
     };
+
     const onMove = (e) => {
       if (!dragging) return;
       const pt = e.touches ? e.touches[0] : e;
-      const nx = Math.max(6, Math.min(window.innerWidth - el.offsetWidth - 6, origLeft + (pt.clientX - startX)));
-      const ny = Math.max(6, Math.min(window.innerHeight - el.offsetHeight - 6, origTop + (pt.clientY - startY)));
-      el.style.left = nx + 'px'; el.style.top = ny + 'px';
+      const pad = 6;
+      const minDx = pad - origLeft;
+      const maxDx = Math.max(minDx, window.innerWidth - el.offsetWidth - pad - origLeft);
+      const minDy = pad - origTop;
+      const maxDy = Math.max(minDy, window.innerHeight - el.offsetHeight - pad - origTop);
+      curDx = Math.min(maxDx, Math.max(minDx, pt.clientX - startX));
+      curDy = Math.min(maxDy, Math.max(minDy, pt.clientY - startY));
+      if (!rafDragId) {
+        rafDragId = requestAnimationFrame(applyGpuOffset);
+      }
     };
+
     const onUp = () => {
       if (!dragging) return;
       dragging = false;
+      delete el.dataset.dragging;
+      el.classList.remove('lc-dragging');
+      if (rafDragId) {
+        cancelAnimationFrame(rafDragId);
+        rafDragId = 0;
+      }
+      const finalLeft = Math.round(origLeft + curDx);
+      const finalTop = Math.round(origTop + curDy);
+      el.style.left = finalLeft + 'px';
+      el.style.top = finalTop + 'px';
+      el.style.transform = 'translate3d(0,0,0)';
       clampFloatingToViewport(el);
       saveState();
     };
+
     handle.addEventListener('mousedown', onDown);
-    handle.addEventListener('touchstart', onDown, { passive: true });
-    addWinListener('mousemove', onMove);
+    handle.addEventListener('touchstart', onDown, { passive: false });
+    addWinListener('mousemove', onMove, { passive: true });
     addWinListener('touchmove', onMove, { passive: true });
     addWinListener('mouseup', onUp);
     addWinListener('touchend', onUp);
+    addWinListener('touchcancel', onUp);
     addWinListener('resize', () => {
       clampFloatingToViewport(el);
       if (running) requestOverlaySync();
@@ -2713,267 +2760,297 @@
 
   function buildUI() {
     try {
-      if (document.getElementById('cm-pill')) return;
+      if (document.getElementById('lc-pill')) return;
       clampDelay();
       const S = document.createElement('style');
-      S.id = 'cm-style';
+      S.id = 'lc-style';
       S.textContent = `
         :root{
-          --cm-bg:#111216;
-          --cm-surf:#17181f;
-          --cm-surf2:#20222b;
-          --cm-border:rgba(255,255,255,.08);
-          --cm-border2:rgba(255,255,255,.16);
-          --cm-acc:#60a5fa;
-          --cm-violet:#a78bfa;
-          --cm-tx:#f8fafc;
-          --cm-tx2:#a1a8b8;
-          --cm-tx3:#6b7280;
+          --lc-bg:#0d0e12;
+          --lc-surf:#13141a;
+          --lc-surf2:#1c1e26;
+          --lc-border:rgba(255,255,255,.07);
+          --lc-border2:rgba(255,255,255,.14);
+          --lc-acc:#a78bfa;
+          --lc-acc2:#60a5fa;
+          --lc-tx:#f4f4f8;
+          --lc-tx2:#9fa5b4;
+          --lc-tx3:#636978;
         }
-        #cm-pill{
-          position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;
-          display:inline-flex;align-items:center;gap:10px;height:42px;padding:0 13px 0 11px;
-          background:rgba(23,24,31,.94);backdrop-filter:blur(12px);
-          border:1px solid var(--cm-border2);border-radius:999px;
-          box-shadow:0 12px 28px rgba(0,0,0,.55);
-          font:600 13px/1 system-ui,-apple-system,sans-serif;color:var(--cm-tx);
-          user-select:none;max-width:calc(100vw - 14px);box-sizing:border-box;
+        #lc-pill{
+          position:fixed;top:14px;left:50%;transform:translate3d(-50%,0,0);z-index:2147483647;
+          display:inline-flex;align-items:center;gap:9px;height:40px;padding:0 12px 0 10px;
+          background:#13141a;
+          border:1px solid var(--lc-border2);border-radius:999px;
+          box-shadow:0 10px 24px rgba(0,0,0,.52);
+          font:600 12.5px/1 system-ui,-apple-system,sans-serif;color:var(--lc-tx);
+          user-select:none;-webkit-user-select:none;max-width:calc(100vw - 14px);box-sizing:border-box;
+          backface-visibility:hidden;
         }
-        #cm-pill.mini{padding:0 10px;gap:7px;height:34px}
-        #cm-pill.mini .cm-pill-collapse{display:none}
-        .cm-pill-grip{display:inline-flex;align-items:center;justify-content:center;width:14px;height:22px;color:#9ca3af;cursor:grab;flex-shrink:0}
-        .cm-pill-grip svg{width:13px;height:13px}
-        #cm-pill-text{font-size:12.5px;font-weight:650;letter-spacing:-.01em;color:var(--cm-tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:155px;cursor:pointer}
-        .cm-pill-collapse{display:inline-flex;align-items:center;gap:8px;flex-shrink:0}
-        .cm-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:transparent;border:none;color:#e5e7eb;cursor:pointer;padding:0;flex-shrink:0;transition:background .14s ease,color .14s ease}
-        .cm-pill-btn:hover{background:rgba(255,255,255,.09);color:#ffffff}
-        .cm-pill-btn svg{width:15px;height:15px}
-        #cm-pill-dot{width:8px;height:8px;border-radius:50%;background:#64748b;flex-shrink:0;transition:background .16s ease,box-shadow .16s ease}
-        #cm-pill-dot.on{background:#60a5fa;box-shadow:0 0 0 3px rgba(96,165,250,.22)}
-        #cm-panel{
-          position:fixed;top:64px;left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483646;
-          width:min(324px,calc(100vw - 16px));background:var(--cm-bg);
-          border:1px solid var(--cm-border2);border-radius:16px;
+        #lc-pill.lc-dragging{will-change:transform;transition:none !important;box-shadow:0 14px 30px rgba(0,0,0,.62)}
+        #lc-pill.mini{padding:0 10px;gap:7px;height:34px}
+        #lc-pill.mini .lc-pill-collapse{display:none}
+        .lc-pill-grip{display:inline-flex;align-items:center;justify-content:center;width:18px;height:24px;color:#8e95a5;cursor:grab;flex-shrink:0;touch-action:none}
+        .lc-pill-grip:active{cursor:grabbing;color:#f4f4f8}
+        .lc-pill-grip svg{width:13px;height:13px}
+        #lc-pill-text{font-size:12px;font-weight:650;letter-spacing:-.01em;color:var(--lc-tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:152px;cursor:pointer}
+        .lc-pill-collapse{display:inline-flex;align-items:center;gap:7px;flex-shrink:0}
+        .lc-pill-btn{display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;border-radius:999px;background:transparent;border:none;color:#e2e6f0;cursor:pointer;padding:0;flex-shrink:0;transition:background .12s ease,color .12s ease}
+        .lc-pill-btn:hover{background:rgba(167,139,250,.14);color:#ffffff}
+        .lc-pill-btn svg{width:14px;height:14px}
+        #lc-pill-dot{width:7.5px;height:7.5px;border-radius:50%;background:#525866;flex-shrink:0;transition:background .14s ease,box-shadow .14s ease}
+        #lc-pill-dot.on{background:#a78bfa;box-shadow:0 0 0 3px rgba(167,139,250,.22)}
+        #lc-panel{
+          position:fixed;top:62px;left:50%;transform:translate3d(-50%,-6px,0);z-index:2147483646;
+          width:min(326px,calc(100vw - 16px));background:var(--lc-bg);
+          border:1px solid var(--lc-border2);border-radius:16px;
           box-shadow:0 20px 44px rgba(0,0,0,.68);
-          font:12px/1.45 system-ui,-apple-system,sans-serif;color:var(--cm-tx);
+          font:12px/1.45 system-ui,-apple-system,sans-serif;color:var(--lc-tx);
           opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;
-          overflow:hidden;box-sizing:border-box;
+          overflow:hidden;box-sizing:border-box;backface-visibility:hidden;
         }
-        #cm-panel.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
-        .cm-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--cm-border);background:var(--cm-surf)}
-        .cm-brand{display:flex;align-items:center;gap:6px}
-        .cm-brand-name{font-size:13px;font-weight:700;letter-spacing:-.01em;color:var(--cm-tx)}
-        .cm-badge{font-size:9px;font-weight:700;letter-spacing:.4px;color:#93c5fd;background:rgba(96,165,250,.14);border:1px solid rgba(96,165,250,.28);padding:1.5px 6px;border-radius:999px}
-        .cm-badge.vio{color:#c4b5fd;background:rgba(167,139,250,.14);border-color:rgba(167,139,250,.28)}
-        .cm-tele{display:grid;grid-template-columns:66px 76px 1fr;border-bottom:1px solid var(--cm-border);background:#14151b}
-        .cm-tele-cell{padding:7px 9px;min-width:0}
-        .cm-tele-cell+.cm-tele-cell{border-left:1px solid var(--cm-border)}
-        .cm-tele-lbl{font-size:8.5px;font-weight:700;letter-spacing:.35px;color:var(--cm-tx3);text-transform:uppercase;display:block;margin-bottom:2px}
-        #cm-eval,#cm-meta-win,#cm-meta-depth{font-size:11.5px;font-weight:700;color:var(--cm-tx2)}
-        #cm-statusbar{font-size:10.5px;font-weight:600;color:var(--cm-tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-        .cm-top-actions{display:grid;grid-template-columns:1fr 78px;gap:7px;margin:10px 14px 4px}
-        #cm-mate-rush-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:7.5px 10px;background:rgba(248,113,113,.09);border:1px solid rgba(248,113,113,.25);border-radius:10px;color:#fca5a5;font-size:11px;font-weight:650;cursor:pointer;transition:background .14s ease}
-        #cm-mate-rush-btn:hover{background:rgba(248,113,113,.15)}
-        #cm-step-now-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:7.5px 8px;background:rgba(167,139,250,.12);border:1px solid rgba(167,139,250,.28);border-radius:10px;color:#ddd6fe;font-size:11px;font-weight:650;cursor:pointer;transition:background .14s ease}
-        #cm-step-now-btn:hover{background:rgba(167,139,250,.2)}
-        .cm-body{display:flex;min-height:0;margin-top:6px}
-        .cm-nav{width:64px;flex-shrink:0;background:#15161c;border-right:1px solid var(--cm-border);padding:8px 0;display:flex;flex-direction:column;gap:3px}
-        .cm-nb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px;margin:0 6px;border-radius:10px;color:var(--cm-tx3);font-size:9.5px;font-weight:600;cursor:pointer;border:none;background:transparent;transition:background .14s ease,color .14s ease}
-        .cm-nb svg{width:15px;height:15px}
-        .cm-nb.on{color:var(--cm-tx);background:rgba(96,165,250,.14)}
-        .cm-content{flex:1;min-width:0;max-height:366px;overflow-y:auto;scrollbar-width:none}
-        .cm-content::-webkit-scrollbar{display:none}
-        .cm-pane{display:none;padding:12px 13px 14px}
-        .cm-pane.on{display:block}
-        .cm-sec{font-size:9.5px;font-weight:700;letter-spacing:.4px;color:var(--cm-tx3);text-transform:uppercase;margin:11px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--cm-border)}
-        .cm-sec:first-child{margin-top:0}
-        .cm-profs{display:flex;flex-direction:column;gap:5px;margin-bottom:8px}
-        .cm-pc,.cm-nc{width:100%;text-align:left;background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;cursor:pointer;transition:border-color .14s ease,background .14s ease}
-        .cm-pc.on,.cm-nc.on{background:rgba(96,165,250,.10);border-color:rgba(96,165,250,.38)}
-        .cm-pc-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
-        .cm-pc-name{font-size:11px;font-weight:650;color:var(--cm-tx)}
-        .cm-pc-tag{font-size:8.5px;font-weight:700;color:#93c5fd;background:rgba(96,165,250,.12);padding:1px 6px;border-radius:999px}
-        .cm-pc-desc{font-size:10px;color:var(--cm-tx2);line-height:1.32}
-        .cm-node-reset{width:100%;margin-top:6px;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:10px;color:var(--cm-tx2);font-size:10.5px;font-weight:600;padding:6px 10px;cursor:pointer;transition:color .14s ease,background .14s ease}
-        .cm-node-reset:hover{color:var(--cm-tx);background:rgba(255,255,255,.08)}
-        .cm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--cm-border)}
-        .cm-row:last-child{border-bottom:none}
-        .cm-rl{font-size:11.5px;font-weight:600;color:var(--cm-tx);display:block}
-        .cm-rs{font-size:10px;color:var(--cm-tx3);display:block}
+        #lc-panel.on{opacity:1;transform:translate3d(-50%,0,0);pointer-events:auto}
+        #lc-panel.lc-dragging{will-change:transform;transition:none !important}
+        .lc-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 13px;border-bottom:1px solid var(--lc-border);background:var(--lc-surf)}
+        .lc-brand{display:flex;align-items:center;gap:6px}
+        .lc-brand-name{font-size:13px;font-weight:700;letter-spacing:-.01em;color:var(--lc-tx)}
+        .lc-badge{font-size:9px;font-weight:700;letter-spacing:.4px;color:#c4b5fd;background:rgba(167,139,250,.14);border:1px solid rgba(167,139,250,.28);padding:1.5px 6px;border-radius:999px}
+        .lc-badge.sub{color:#93c5fd;background:rgba(96,165,250,.12);border-color:rgba(96,165,250,.25)}
+        .lc-tele{display:grid;grid-template-columns:64px 78px 1fr;border-bottom:1px solid var(--lc-border);background:#101116}
+        .lc-tele-cell{padding:7px 9px;min-width:0}
+        .lc-tele-cell+.lc-tele-cell{border-left:1px solid var(--lc-border)}
+        .lc-tele-lbl{font-size:8.5px;font-weight:700;letter-spacing:.35px;color:var(--lc-tx3);text-transform:uppercase;display:block;margin-bottom:2px}
+        #lc-eval,#lc-meta-win,#lc-meta-depth{font-size:11.5px;font-weight:700;color:var(--lc-tx2)}
+        #lc-statusbar{font-size:10.5px;font-weight:600;color:var(--lc-tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+        .lc-top-actions{display:grid;grid-template-columns:1fr 76px;gap:7px;margin:9px 13px 2px}
+        #lc-mate-rush-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:7px 10px;background:rgba(248,113,113,.09);border:1px solid rgba(248,113,113,.24);border-radius:10px;color:#fca5a5;font-size:11px;font-weight:650;cursor:pointer;transition:background .14s ease}
+        #lc-mate-rush-btn:hover{background:rgba(248,113,113,.15)}
+        #lc-step-now-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:7px 8px;background:rgba(167,139,250,.13);border:1px solid rgba(167,139,250,.28);border-radius:10px;color:#ddd6fe;font-size:11px;font-weight:650;cursor:pointer;transition:background .14s ease}
+        #lc-step-now-btn:hover{background:rgba(167,139,250,.2)}
+        .lc-body{display:flex;min-height:0;margin-top:6px}
+        .lc-nav{width:62px;flex-shrink:0;background:#111218;border-right:1px solid var(--lc-border);padding:7px 0;display:flex;flex-direction:column;gap:2px}
+        .lc-nb{display:flex;flex-direction:column;align-items:center;gap:2.5px;padding:6.5px 3px;margin:0 5px;border-radius:9px;color:var(--lc-tx3);font-size:9px;font-weight:600;cursor:pointer;border:none;background:transparent;transition:background .14s ease,color .14s ease}
+        .lc-nb svg{width:14px;height:14px}
+        .lc-nb.on{color:var(--lc-tx);background:rgba(167,139,250,.16)}
+        .lc-content{flex:1;min-width:0;max-height:368px;overflow-y:auto;scrollbar-width:none}
+        .lc-content::-webkit-scrollbar{display:none}
+        .lc-pane{display:none;padding:11px 12px 13px}
+        .lc-pane.on{display:block}
+        .lc-sec{font-size:9px;font-weight:700;letter-spacing:.45px;color:var(--lc-tx3);text-transform:uppercase;margin:10px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--lc-border)}
+        .lc-sec:first-child{margin-top:0}
+        .lc-profs{display:flex;flex-direction:column;gap:5px;margin-bottom:8px}
+        .lc-pc,.lc-nc{width:100%;text-align:left;background:var(--lc-surf);border:1px solid var(--lc-border);border-radius:10px;padding:7.5px 10px;cursor:pointer;transition:border-color .14s ease,background .14s ease}
+        .lc-pc.on,.lc-nc.on{background:rgba(167,139,250,.11);border-color:rgba(167,139,250,.42)}
+        .lc-pc-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
+        .lc-pc-name{font-size:11px;font-weight:650;color:var(--lc-tx)}
+        .lc-pc-tag{font-size:8.5px;font-weight:700;color:#c4b5fd;background:rgba(167,139,250,.14);padding:1px 6px;border-radius:999px}
+        .lc-pc-desc{font-size:10px;color:var(--lc-tx2);line-height:1.32}
+        .lc-node-reset{width:100%;margin-top:6px;background:var(--lc-surf2);border:1px solid var(--lc-border2);border-radius:10px;color:var(--lc-tx2);font-size:10.5px;font-weight:600;padding:6.5px 10px;cursor:pointer;transition:color .14s ease,background .14s ease}
+        .lc-node-reset:hover{color:var(--lc-tx);background:rgba(255,255,255,.08)}
+        .lc-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--lc-border)}
+        .lc-row:last-child{border-bottom:none}
+        .lc-rl{font-size:11.5px;font-weight:600;color:var(--lc-tx);display:block}
+        .lc-rs{font-size:10px;color:var(--lc-tx3);display:block}
         .sw{position:relative;width:36px;height:20px;display:inline-block;flex-shrink:0}
         .sw input{opacity:0;width:0;height:0;position:absolute}
-        .sl{position:absolute;cursor:pointer;inset:0;background:var(--cm-surf2);border:1px solid var(--cm-border2);border-radius:999px;transition:.16s}
+        .sl{position:absolute;cursor:pointer;inset:0;background:var(--lc-surf2);border:1px solid var(--lc-border2);border-radius:999px;transition:.16s}
         .sl:before{content:'';position:absolute;height:14px;width:14px;left:2px;top:2px;background:#94a3b8;border-radius:50%;transition:.16s}
-        .sw input:checked+.sl{background:rgba(96,165,250,.32);border-color:rgba(96,165,250,.7)}
-        .sw input:checked+.sl:before{transform:translateX(16px);background:#f8fafc}
-        .cm-elo-wrap{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:10px 11px;margin-bottom:8px}
-        .cm-elo-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px}
-        .cm-elo-label{font-size:11px;font-weight:650;color:var(--cm-tx)}
-        .cm-elo-tier{font-size:9.5px;color:#93c5fd;display:block;font-weight:600}
-        #cm-elo-in{width:64px;background:var(--cm-bg);border:1px solid var(--cm-border2);border-radius:8px;color:var(--cm-tx);font-size:12px;font-weight:700;text-align:center;padding:3px 4px;outline:none}
-        .cm-elo-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px}
-        .cm-ep{background:var(--cm-bg);border:1px solid var(--cm-border);border-radius:8px;color:var(--cm-tx2);font-size:9.5px;font-weight:650;padding:4px 2px;cursor:pointer;transition:border-color .14s ease,color .14s ease}
-        .cm-ep:hover{border-color:rgba(96,165,250,.4);color:var(--cm-tx)}
-        input[type=range]{width:100%;height:3px;cursor:pointer;-webkit-appearance:none;appearance:none;background:linear-gradient(to right,#60a5fa 0%,#60a5fa var(--pct,0%),#242630 var(--pct,0%),#242630 100%);border-radius:999px;outline:none;touch-action:none;display:block}
-        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#f8fafc;border:2px solid #60a5fa;cursor:pointer}
-        .cm-slr{padding:7px 0;border-bottom:1px solid var(--cm-border)}
-        .cm-slr:last-child{border-bottom:none}
-        .cm-slr-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-        .cm-slr-lbl{font-size:11px;font-weight:600;color:var(--cm-tx)}
-        .cm-slr-val{font-size:11px;font-weight:700;color:#e2e8f0}
-        .cm-pace{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}
-        .cm-pb{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:9px;color:var(--cm-tx3);font-size:10.5px;font-weight:650;padding:6px 4px;cursor:pointer}
-        .cm-pb.on{background:rgba(96,165,250,.14);border-color:rgba(96,165,250,.38);color:var(--cm-tx)}
-        .cm-color-card{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:9px 10px;margin-bottom:8px}
-        .cm-color-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
-        .cm-color-lbl{font-size:11px;font-weight:650;color:var(--cm-tx)}
-        .cm-color-hex{font-size:10px;font-weight:700;color:var(--cm-tx2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-        .cm-color-ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-        input[type=color].cm-cpick{width:28px;height:22px;padding:0;border:1px solid var(--cm-border2);border-radius:6px;background:transparent;cursor:pointer}
-        .cm-sw{width:18px;height:18px;border-radius:999px;border:1.5px solid rgba(255,255,255,.18);cursor:pointer;padding:0;transition:transform .12s ease,border-color .12s ease}
-        .cm-sw.on{transform:scale(1.12);border-color:#ffffff}
-        .cm-box{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;font-size:10px;color:var(--cm-tx2);margin-bottom:6px}
-        .cm-box-h{font-size:10.5px;font-weight:650;color:var(--cm-tx);margin-bottom:3px}
-        .cm-stat{font-size:10.5px;font-weight:700;color:var(--cm-tx)}
-        .cm-foot{padding:8px 14px;border-top:1px solid var(--cm-border);font-size:9.5px;color:var(--cm-tx3);text-align:center;background:var(--cm-surf)}
+        .sw input:checked+.sl{background:rgba(167,139,250,.32);border-color:rgba(167,139,250,.75)}
+        .sw input:checked+.sl:before{transform:translateX(16px);background:#f4f4f8}
+        .lc-elo-wrap{background:var(--lc-surf);border:1px solid var(--lc-border);border-radius:10px;padding:9.5px 10px;margin-bottom:8px}
+        .lc-elo-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px}
+        .lc-elo-label{font-size:11px;font-weight:650;color:var(--lc-tx)}
+        .lc-elo-tier{font-size:9.5px;color:#c4b5fd;display:block;font-weight:600}
+        #lc-elo-in{width:64px;background:var(--lc-bg);border:1px solid var(--lc-border2);border-radius:8px;color:var(--lc-tx);font-size:12px;font-weight:700;text-align:center;padding:3px 4px;outline:none}
+        .lc-elo-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px}
+        .lc-ep{background:var(--lc-bg);border:1px solid var(--lc-border);border-radius:8px;color:var(--lc-tx2);font-size:9.5px;font-weight:650;padding:4px 2px;cursor:pointer;transition:border-color .14s ease,color .14s ease}
+        .lc-ep:hover{border-color:rgba(167,139,250,.45);color:var(--lc-tx)}
+        input[type=range]{width:100%;height:3px;cursor:pointer;-webkit-appearance:none;appearance:none;background:linear-gradient(to right,#a78bfa 0%,#a78bfa var(--pct,0%),#22242e var(--pct,0%),#22242e 100%);border-radius:999px;outline:none;touch-action:none;display:block}
+        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#f4f4f8;border:2px solid #a78bfa;cursor:pointer}
+        .lc-slr{padding:7px 0;border-bottom:1px solid var(--lc-border)}
+        .lc-slr:last-child{border-bottom:none}
+        .lc-slr-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+        .lc-slr-lbl{font-size:11px;font-weight:600;color:var(--lc-tx)}
+        .lc-slr-val{font-size:11px;font-weight:700;color:#e2e8f0}
+        .lc-pace{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}
+        .lc-pb{background:var(--lc-surf);border:1px solid var(--lc-border);border-radius:9px;color:var(--lc-tx3);font-size:10.5px;font-weight:650;padding:6px 4px;cursor:pointer}
+        .lc-pb.on{background:rgba(167,139,250,.15);border-color:rgba(167,139,250,.42);color:var(--lc-tx)}
+        .lc-color-card{background:var(--lc-surf);border:1px solid var(--lc-border);border-radius:10px;padding:8.5px 10px;margin-bottom:8px}
+        .lc-color-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+        .lc-color-lbl{font-size:11px;font-weight:650;color:var(--lc-tx)}
+        .lc-color-hex{font-size:10px;font-weight:700;color:var(--lc-tx2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+        .lc-color-ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+        input[type=color].lc-cpick{width:28px;height:22px;padding:0;border:1px solid var(--lc-border2);border-radius:6px;background:transparent;cursor:pointer}
+        .lc-sw{width:18px;height:18px;border-radius:999px;border:1.5px solid rgba(255,255,255,.18);cursor:pointer;padding:0;transition:transform .12s ease,border-color .12s ease}
+        .lc-sw.on{transform:scale(1.12);border-color:#ffffff}
+        .lc-box{background:var(--lc-surf);border:1px solid var(--lc-border);border-radius:10px;padding:8.5px 10px;font-size:10px;color:var(--lc-tx2);margin-bottom:6px}
+        .lc-box-h{font-size:10.5px;font-weight:650;color:var(--lc-tx);margin-bottom:3px}
+        .lc-stat{font-size:10.5px;font-weight:700;color:var(--lc-tx)}
+        .lc-meta-list{display:flex;flex-direction:column;gap:6px}
+        .lc-meta-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--lc-border)}
+        .lc-meta-item:last-child{border-bottom:none;padding-bottom:0}
+        .lc-meta-k{font-size:10px;color:var(--lc-tx3)}
+        .lc-meta-v{font-size:10.5px;font-weight:650;color:var(--lc-tx);text-align:right}
+        .lc-tg-btn{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:6px;padding:8px 10px;border-radius:10px;background:rgba(167,139,250,.16);border:1px solid rgba(167,139,250,.38);color:#ede9fe;font-size:11px;font-weight:650;text-decoration:none;cursor:pointer;box-sizing:border-box;transition:background .14s ease,border-color .14s ease}
+        .lc-tg-btn:hover{background:rgba(167,139,250,.25);border-color:rgba(167,139,250,.58);color:#ffffff}
+        .lc-tg-btn svg{width:14px;height:14px;flex-shrink:0}
+        .lc-foot{padding:7.5px 13px;border-top:1px solid var(--lc-border);font-size:9.5px;color:var(--lc-tx3);text-align:center;background:var(--lc-surf)}
       `;
       (document.head || document.documentElement).appendChild(S);
 
       const pill = document.createElement('div');
-      pill.id = 'cm-pill';
+      pill.id = 'lc-pill';
       pill.innerHTML = `
-        <span class="cm-pill-grip" title="Geser"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="5.5" cy="3.5" r="1.35"/><circle cx="5.5" cy="8" r="1.35"/><circle cx="5.5" cy="12.5" r="1.35"/><circle cx="10.5" cy="3.5" r="1.35"/><circle cx="10.5" cy="8" r="1.35"/><circle cx="10.5" cy="12.5" r="1.35"/></svg></span>
-        <span id="cm-pill-text">Idle</span>
-        <div class="cm-pill-collapse">
-          <button id="cm-pill-pause" class="cm-pill-btn" type="button" title="Start / Pause"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="7,5 19,12 7,19"/></svg></button>
-          <span id="cm-pill-dot" title="Status"></span>
-          <button id="cm-pill-gear" class="cm-pill-btn" type="button" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+        <span class="lc-pill-grip" title="Geser"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="5.5" cy="3.5" r="1.35"/><circle cx="5.5" cy="8" r="1.35"/><circle cx="5.5" cy="12.5" r="1.35"/><circle cx="10.5" cy="3.5" r="1.35"/><circle cx="10.5" cy="8" r="1.35"/><circle cx="10.5" cy="12.5" r="1.35"/></svg></span>
+        <span id="lc-pill-text">Idle</span>
+        <div class="lc-pill-collapse">
+          <button id="lc-pill-pause" class="lc-pill-btn" type="button" title="Start / Pause"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="7,5 19,12 7,19"/></svg></button>
+          <span id="lc-pill-dot" title="Status"></span>
+          <button id="lc-pill-gear" class="lc-pill-btn" type="button" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         </div>
       `;
       (document.body || document.documentElement).appendChild(pill);
 
       const nodeButtonsHtml = Object.entries(NODE_PRESETS).map(([k, np]) => `
-        <button type="button" class="cm-nc" data-node="${k}">
-          <div class="cm-pc-h"><span class="cm-pc-name">${np.label}</span><span class="cm-pc-tag">${np.tag}</span></div>
-          <div class="cm-pc-desc">${np.desc}</div>
+        <button type="button" class="lc-nc" data-node="${k}">
+          <div class="lc-pc-h"><span class="lc-pc-name">${np.label}</span><span class="lc-pc-tag">${np.tag}</span></div>
+          <div class="lc-pc-desc">${np.desc}</div>
         </button>
       `).join('');
 
-      const mySwatches = ['#60a5fa', '#34d399', '#a78bfa', '#f472b6', '#fbbf24'];
-      const enSwatches = ['#c084fc', '#f87171', '#fb923c', '#38bdf8', '#94a3b8'];
+      const mySwatches = ['#a78bfa', '#60a5fa', '#c084fc', '#34d399', '#f472b6'];
+      const enSwatches = ['#60a5fa', '#f87171', '#fb923c', '#c084fc', '#94a3b8'];
 
       const panel = document.createElement('div');
-      panel.id = 'cm-panel';
+      panel.id = 'lc-panel';
       panel.innerHTML = `
-        <div class="cm-hd">
-          <div class="cm-brand">
-            <span class="cm-brand-name">ChessMint</span>
-            <span class="cm-badge vio">V15</span>
-            <span class="cm-badge" id="cm-eng-count">INIT</span>
+        <div class="lc-hd">
+          <div class="lc-brand">
+            <span class="lc-brand-name">LawChess</span>
+            <span class="lc-badge">${EXT_VERSION}</span>
+            <span class="lc-badge sub" id="lc-eng-count">INIT</span>
           </div>
-          <button id="cm-mini-btn" class="cm-pill-btn" type="button" title="Minimize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+          <button id="lc-mini-btn" class="lc-pill-btn" type="button" title="Minimize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
         </div>
-        <div class="cm-tele">
-          <div class="cm-tele-cell"><span class="cm-tele-lbl">Eval</span><span id="cm-eval">—</span></div>
-          <div class="cm-tele-cell"><span class="cm-tele-lbl">Depth / Win</span><span id="cm-meta-depth">—</span> · <span id="cm-meta-win">50.0%</span></div>
-          <div class="cm-tele-cell"><span class="cm-tele-lbl">Status</span><span id="cm-statusbar">Idle</span></div>
+        <div class="lc-tele">
+          <div class="lc-tele-cell"><span class="lc-tele-lbl">Eval</span><span id="lc-eval">—</span></div>
+          <div class="lc-tele-cell"><span class="lc-tele-lbl">Depth / Win</span><span id="lc-meta-depth">—</span> · <span id="lc-meta-win">50.0%</span></div>
+          <div class="lc-tele-cell"><span class="lc-tele-lbl">Status</span><span id="lc-statusbar">Idle</span></div>
         </div>
-        <div class="cm-top-actions">
-          <button id="cm-mate-rush-btn" type="button">Mate Rush</button>
-          <button id="cm-step-now-btn" type="button">Step Now</button>
+        <div class="lc-top-actions">
+          <button id="lc-mate-rush-btn" type="button">Mate Rush</button>
+          <button id="lc-step-now-btn" type="button">Step Now</button>
         </div>
-        <div class="cm-body">
-          <nav class="cm-nav">
-            <button class="cm-nb on" data-t="engine" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2m7.07-5.07l-1.41-1.41M4.93 4.93l1.41 1.41M2 12h2m16 0h2"/></svg>Engine</button>
-            <button class="cm-nb" data-t="node" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>Node</button>
-            <button class="cm-nb" data-t="auto" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="5,3 19,12 5,21"/></svg>Auto</button>
-            <button class="cm-nb" data-t="sliders" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>Params</button>
-            <button class="cm-nb" data-t="info" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="12" x2="12" y2="16"/></svg>Info</button>
+        <div class="lc-body">
+          <nav class="lc-nav">
+            <button class="lc-nb on" data-t="engine" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2m7.07-5.07l-1.41-1.41M4.93 4.93l1.41 1.41M2 12h2m16 0h2"/></svg>Engine</button>
+            <button class="lc-nb" data-t="node" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>Node</button>
+            <button class="lc-nb" data-t="auto" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="5,3 19,12 5,21"/></svg>Auto</button>
+            <button class="lc-nb" data-t="sliders" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>Params</button>
+            <button class="lc-nb" data-t="about" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="10" x2="12" y2="16"/><circle cx="12" cy="7" r=".8" fill="currentColor"/></svg>About</button>
           </nav>
-          <div class="cm-content">
-            <div class="cm-pane on" data-p="engine">
-              <div class="cm-row"><div><span class="cm-rl">Engine</span><span class="cm-rs">Dual worker analysis loop</span></div><label class="sw"><input type="checkbox" id="cm-eng"><span class="sl"></span></label></div>
-              <div class="cm-sec">Profile</div>
-              <div class="cm-profs">
-                <button type="button" class="cm-pc on" data-prof="human"><div class="cm-pc-h"><span class="cm-pc-name">Human Priority</span><span class="cm-pc-tag">SAFE</span></div><div class="cm-pc-desc">Safe mode, natural miss 1–4 sesuai Elo</div></button>
-                <button type="button" class="cm-pc" data-prof="stockfish"><div class="cm-pc-h"><span class="cm-pc-name">Stockfish</span><span class="cm-pc-tag">ELO</span></div><div class="cm-pc-desc">Engine murni, ikuti Target Elo 100–3600</div></button>
-                <button type="button" class="cm-pc" data-prof="full"><div class="cm-pc-h"><span class="cm-pc-name">Full Mode</span><span class="cm-pc-tag">MAX 3600</span></div><div class="cm-pc-desc">Anti miss, anti blunder, anti celah raja</div></button>
+          <div class="lc-content">
+            <div class="lc-pane on" data-p="engine">
+              <div class="lc-row"><div><span class="lc-rl">Engine</span><span class="lc-rs">Dual worker analysis loop</span></div><label class="sw"><input type="checkbox" id="lc-eng"><span class="sl"></span></label></div>
+              <div class="lc-sec">Profile</div>
+              <div class="lc-profs">
+                <button type="button" class="lc-pc on" data-prof="human"><div class="lc-pc-h"><span class="lc-pc-name">Human Priority</span><span class="lc-pc-tag">SAFE</span></div><div class="lc-pc-desc">Safe mode, natural miss 1–4 sesuai Elo</div></button>
+                <button type="button" class="lc-pc" data-prof="stockfish"><div class="lc-pc-h"><span class="lc-pc-name">Stockfish</span><span class="lc-pc-tag">ELO</span></div><div class="lc-pc-desc">Engine murni, ikuti Target Elo 100–3600</div></button>
+                <button type="button" class="lc-pc" data-prof="full"><div class="lc-pc-h"><span class="lc-pc-name">Full Mode</span><span class="lc-pc-tag">MAX 3600</span></div><div class="lc-pc-desc">Anti miss, anti blunder, anti celah raja</div></button>
               </div>
-              <div class="cm-sec">Target Elo</div>
-              <div class="cm-elo-wrap" id="cm-elo-box">
-                <div class="cm-elo-top">
-                  <div><span class="cm-elo-label">Kekuatan Engine</span><span class="cm-elo-tier" id="cm-elo-tier">${CFG.elo} · ${getEloTierLabel(CFG.elo)}</span></div>
-                  <input type="number" id="cm-elo-in" min="${ELO_MIN}" max="${ELO_MAX}" step="50" value="${CFG.elo}">
+              <div class="lc-sec">Target Elo</div>
+              <div class="lc-elo-wrap" id="lc-elo-box">
+                <div class="lc-elo-top">
+                  <div><span class="lc-elo-label">Kekuatan Engine</span><span class="lc-elo-tier" id="lc-elo-tier">${CFG.elo} · ${getEloTierLabel(CFG.elo)}</span></div>
+                  <input type="number" id="lc-elo-in" min="${ELO_MIN}" max="${ELO_MAX}" step="50" value="${CFG.elo}">
                 </div>
-                <input type="range" id="cm-elo-r" min="${ELO_MIN}" max="${ELO_MAX}" step="50" value="${CFG.elo}">
-                <div class="cm-elo-presets">
-                  <button type="button" class="cm-ep" data-elo="400">400</button>
-                  <button type="button" class="cm-ep" data-elo="1200">1200</button>
-                  <button type="button" class="cm-ep" data-elo="2000">2000</button>
-                  <button type="button" class="cm-ep" data-elo="3200">3200</button>
+                <input type="range" id="lc-elo-r" min="${ELO_MIN}" max="${ELO_MAX}" step="50" value="${CFG.elo}">
+                <div class="lc-elo-presets">
+                  <button type="button" class="lc-ep" data-elo="400">400</button>
+                  <button type="button" class="lc-ep" data-elo="1200">1200</button>
+                  <button type="button" class="lc-ep" data-elo="2000">2000</button>
+                  <button type="button" class="lc-ep" data-elo="3200">3200</button>
                 </div>
               </div>
-              <div class="cm-row"><div><span class="cm-rl">Alien Gambit</span><span class="cm-rs">6.Nxf7! &amp; serangan terbuka (Putih)</span></div><label class="sw"><input type="checkbox" id="cm-alien"><span class="sl"></span></label></div>
-              <div class="cm-row" id="cm-ab-row"><div><span class="cm-rl">Anti Blunder</span><span class="cm-rs">Proteksi keculik &amp; mat paksa</span></div><label class="sw"><input type="checkbox" id="cm-ab"><span class="sl"></span></label></div>
-              <div class="cm-row"><div><span class="cm-rl">Analisis Musuh</span><span class="cm-rs">Worker ke-2 paralel rencana lawan</span></div><label class="sw"><input type="checkbox" id="cm-en"><span class="sl"></span></label></div>
-              <div class="cm-slr" id="cm-miss-wrap">
-                <div class="cm-slr-top"><span class="cm-slr-lbl">Miss Level</span><span class="cm-slr-val" id="cm-mlv">M${CFG.missLevel}</span></div>
-                <input type="range" id="cm-ml" min="1" max="4" step="1" value="${CFG.missLevel}">
+              <div class="lc-row"><div><span class="lc-rl">Alien Gambit</span><span class="lc-rs">6.Nxf7! &amp; serangan terbuka (Putih)</span></div><label class="sw"><input type="checkbox" id="lc-alien"><span class="sl"></span></label></div>
+              <div class="lc-row" id="lc-ab-row"><div><span class="lc-rl">Anti Blunder</span><span class="lc-rs">Proteksi keculik &amp; mat paksa</span></div><label class="sw"><input type="checkbox" id="lc-ab"><span class="sl"></span></label></div>
+              <div class="lc-row"><div><span class="lc-rl">Analisis Musuh</span><span class="lc-rs">Worker ke-2 paralel rencana lawan</span></div><label class="sw"><input type="checkbox" id="lc-en"><span class="sl"></span></label></div>
+              <div class="lc-slr" id="lc-miss-wrap">
+                <div class="lc-slr-top"><span class="lc-slr-lbl">Miss Level</span><span class="lc-slr-val" id="lc-mlv">M${CFG.missLevel}</span></div>
+                <input type="range" id="lc-ml" min="1" max="4" step="1" value="${CFG.missLevel}">
               </div>
             </div>
-            <div class="cm-pane" data-p="node">
-              <div class="cm-sec">Engine Node Presets</div>
-              <div class="cm-box"><div class="cm-box-h">Mode Aktif</div><span class="cm-stat" id="cm-node-active-lbl">Standard Mode</span></div>
-              <div class="cm-profs">${nodeButtonsHtml}</div>
-              <button type="button" class="cm-node-reset" id="cm-node-clear">Kembali ke Mode Standar</button>
+            <div class="lc-pane" data-p="node">
+              <div class="lc-sec">Engine Node Presets</div>
+              <div class="lc-box"><div class="lc-box-h">Mode Aktif</div><span class="lc-stat" id="lc-node-active-lbl">Standard Mode</span></div>
+              <div class="lc-profs">${nodeButtonsHtml}</div>
+              <button type="button" class="lc-node-reset" id="lc-node-clear">Kembali ke Mode Standar</button>
             </div>
-            <div class="cm-pane" data-p="auto">
-              <div class="cm-row"><div><span class="cm-rl">Auto Move</span><span class="cm-rs">Tap otomatis saat giliran kamu</span></div><label class="sw"><input type="checkbox" id="cm-am"><span class="sl"></span></label></div>
-              <div class="cm-sec">Kecepatan</div>
-              <div class="cm-pace">
-                <button class="cm-pb" data-p="fast" type="button">Fast</button>
-                <button class="cm-pb on" data-p="medium" type="button">Medium</button>
-                <button class="cm-pb" data-p="human" type="button">Human</button>
+            <div class="lc-pane" data-p="auto">
+              <div class="lc-row"><div><span class="lc-rl">Auto Move</span><span class="lc-rs">Tap otomatis saat giliran kamu</span></div><label class="sw"><input type="checkbox" id="lc-am"><span class="sl"></span></label></div>
+              <div class="lc-sec">Kecepatan</div>
+              <div class="lc-pace">
+                <button class="lc-pb" data-p="fast" type="button">Fast</button>
+                <button class="lc-pb on" data-p="medium" type="button">Medium</button>
+                <button class="lc-pb" data-p="human" type="button">Human</button>
               </div>
               <div style="margin-top:9px">
-                <div class="cm-box"><span class="cm-box-h">Range aktif</span><div><span class="cm-stat" id="cm-pi">${PACE.medium.min}–${PACE.medium.max}ms</span></div></div>
-                <div class="cm-box"><span class="cm-box-h">Batas sistem</span><div><span class="cm-stat">${SAFE_MIN}–${SAFE_MAX}ms</span> · Cooldown <span class="cm-stat">${COOLDOWN}ms</span></div></div>
+                <div class="lc-box"><span class="lc-box-h">Range aktif</span><div><span class="lc-stat" id="lc-pi">${PACE.medium.min}–${PACE.medium.max}ms</span></div></div>
+                <div class="lc-box"><span class="lc-box-h">Batas sistem</span><div><span class="lc-stat">${SAFE_MIN}–${SAFE_MAX}ms</span> · Cooldown <span class="lc-stat">${COOLDOWN}ms</span></div></div>
               </div>
             </div>
-            <div class="cm-pane" data-p="sliders">
-              <div class="cm-sec">Warna Kotak</div>
-              <div class="cm-color-card">
-                <div class="cm-color-hd"><span class="cm-color-lbl">Kotak Kamu (Best)</span><span class="cm-color-hex" id="cm-my-color-hex">${CFG.myColorHex.toUpperCase()}</span></div>
-                <div class="cm-color-ctl">
-                  <input type="color" class="cm-cpick" id="cm-my-color" value="${CFG.myColorHex}">
-                  ${mySwatches.map(col => `<button type="button" class="cm-sw cm-swatch-my" data-col="${col}" style="background:${col}" title="${col}"></button>`).join('')}
+            <div class="lc-pane" data-p="sliders">
+              <div class="lc-sec">Warna Kotak</div>
+              <div class="lc-color-card">
+                <div class="lc-color-hd"><span class="lc-color-lbl">Kotak Kamu (Best)</span><span class="lc-color-hex" id="lc-my-color-hex">${CFG.myColorHex.toUpperCase()}</span></div>
+                <div class="lc-color-ctl">
+                  <input type="color" class="lc-cpick" id="lc-my-color" value="${CFG.myColorHex}">
+                  ${mySwatches.map(col => `<button type="button" class="lc-sw lc-swatch-my" data-col="${col}" style="background:${col}" title="${col}"></button>`).join('')}
                 </div>
               </div>
-              <div class="cm-color-card">
-                <div class="cm-color-hd"><span class="cm-color-lbl">Kotak Musuh (Opp)</span><span class="cm-color-hex" id="cm-en-color-hex">${CFG.enemyColorHex.toUpperCase()}</span></div>
-                <div class="cm-color-ctl">
-                  <input type="color" class="cm-cpick" id="cm-en-color" value="${CFG.enemyColorHex}">
-                  ${enSwatches.map(col => `<button type="button" class="cm-sw cm-swatch-en" data-col="${col}" style="background:${col}" title="${col}"></button>`).join('')}
+              <div class="lc-color-card">
+                <div class="lc-color-hd"><span class="lc-color-lbl">Kotak Musuh (Opp)</span><span class="lc-color-hex" id="lc-en-color-hex">${CFG.enemyColorHex.toUpperCase()}</span></div>
+                <div class="lc-color-ctl">
+                  <input type="color" class="lc-cpick" id="lc-en-color" value="${CFG.enemyColorHex}">
+                  ${enSwatches.map(col => `<button type="button" class="lc-sw lc-swatch-en" data-col="${col}" style="background:${col}" title="${col}"></button>`).join('')}
                 </div>
               </div>
-              <div class="cm-sec">Delay Manual</div>
-              <div class="cm-slr"><div class="cm-slr-top"><span class="cm-slr-lbl">Min</span><span class="cm-slr-val" id="cm-mnv">${CFG.delayMin}ms</span></div><input type="range" id="cm-mn" min="${SAFE_MIN}" max="${SAFE_MAX}" step="100" value="${CFG.delayMin}"></div>
-              <div class="cm-slr"><div class="cm-slr-top"><span class="cm-slr-lbl">Max</span><span class="cm-slr-val" id="cm-mxv">${CFG.delayMax}ms</span></div><input type="range" id="cm-mx" min="${SAFE_MIN}" max="${SAFE_MAX}" step="100" value="${CFG.delayMax}"></div>
-              <div class="cm-box" style="margin-top:7px">Range: <span class="cm-stat" id="cm-ri">${CFG.delayMin}–${CFG.delayMax}ms</span></div>
-              <div class="cm-sec">Engine Params</div>
-              <div class="cm-slr"><div class="cm-slr-top"><span class="cm-slr-lbl">Depth</span><span class="cm-slr-val" id="cm-dv">${CFG.depth}</span></div><input type="range" id="cm-d" min="5" max="18" value="${CFG.depth}"></div>
-              <div class="cm-slr"><div class="cm-slr-top"><span class="cm-slr-lbl">Movetime</span><span class="cm-slr-val" id="cm-mtv">${CFG.movetime}ms</span></div><input type="range" id="cm-mt" min="250" max="1500" step="50" value="${CFG.movetime}"></div>
-              <div class="cm-slr"><div class="cm-slr-top"><span class="cm-slr-lbl">MultiPV</span><span class="cm-slr-val" id="cm-pv">${CFG.multiPV}</span></div><input type="range" id="cm-pvr" min="1" max="5" value="${CFG.multiPV}"></div>
+              <div class="lc-sec">Delay Manual</div>
+              <div class="lc-slr"><div class="lc-slr-top"><span class="lc-slr-lbl">Min</span><span class="lc-slr-val" id="lc-mnv">${CFG.delayMin}ms</span></div><input type="range" id="lc-mn" min="${SAFE_MIN}" max="${SAFE_MAX}" step="100" value="${CFG.delayMin}"></div>
+              <div class="lc-slr"><div class="lc-slr-top"><span class="lc-slr-lbl">Max</span><span class="lc-slr-val" id="lc-mxv">${CFG.delayMax}ms</span></div><input type="range" id="lc-mx" min="${SAFE_MIN}" max="${SAFE_MAX}" step="100" value="${CFG.delayMax}"></div>
+              <div class="lc-box" style="margin-top:7px">Range: <span class="lc-stat" id="lc-ri">${CFG.delayMin}–${CFG.delayMax}ms</span></div>
+              <div class="lc-sec">Engine Params</div>
+              <div class="lc-slr"><div class="lc-slr-top"><span class="lc-slr-lbl">Depth</span><span class="lc-slr-val" id="lc-dv">${CFG.depth}</span></div><input type="range" id="lc-d" min="5" max="18" value="${CFG.depth}"></div>
+              <div class="lc-slr"><div class="lc-slr-top"><span class="lc-slr-lbl">Movetime</span><span class="lc-slr-val" id="lc-mtv">${CFG.movetime}ms</span></div><input type="range" id="lc-mt" min="250" max="1500" step="50" value="${CFG.movetime}"></div>
+              <div class="lc-slr"><div class="lc-slr-top"><span class="lc-slr-lbl">MultiPV</span><span class="lc-slr-val" id="lc-pv">${CFG.multiPV}</span></div><input type="range" id="lc-pvr" min="1" max="5" value="${CFG.multiPV}"></div>
             </div>
-            <div class="cm-pane" data-p="info">
-              <div class="cm-sec">Repertoire &amp; Overlay</div>
-              <div class="cm-box"><div class="cm-box-h">Alien Gambit &amp; Warna</div>Jalur <code>1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 4.Ng5 d5 5.exd5 Nxd5 6.Nxf7</code> dengan observer kotak anti-hilang dan kustom warna bidak/musuh.</div>
-              <div class="cm-sec">Posisi UI</div>
-              <div class="cm-box">Posisi pill, panel, warna, dan konfigurasi tersimpan otomatis.<br><button type="button" class="cm-node-reset" id="cm-reset-ui-btn">Reset Posisi Pill &amp; Panel</button></div>
+            <div class="lc-pane" data-p="about">
+              <div class="lc-sec">Extension About</div>
+              <div class="lc-box">
+                <div class="lc-meta-list">
+                  <div class="lc-meta-item"><span class="lc-meta-k">Extension</span><span class="lc-meta-v">LawChess</span></div>
+                  <div class="lc-meta-item"><span class="lc-meta-k">Version</span><span class="lc-meta-v">${EXT_VERSION}</span></div>
+                  <div class="lc-meta-item"><span class="lc-meta-k">Rilis</span><span class="lc-meta-v">${RELEASE_DATE}</span></div>
+                  <div class="lc-meta-item"><span class="lc-meta-k">Developer</span><span class="lc-meta-v">${DEV_NAME}</span></div>
+                </div>
+              </div>
+              <div class="lc-sec">Kontak &amp; Support</div>
+              <div class="lc-box">
+                <div class="lc-box-h">Telegram Official</div>
+                <div>Info update, lisensi, dan bantuan langsung ke developer.</div>
+                <a class="lc-tg-btn" href="${TG_URL}" target="_blank" rel="noopener noreferrer">
+                  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.6a1.1 1.1 0 0 0-1.15-.18L2.78 10.64a1.1 1.1 0 0 0 .06 2.07l4.43 1.44 1.72 5.46a1.1 1.1 0 0 0 1.88.43l2.66-2.85 4.82 3.55a1.1 1.1 0 0 0 1.73-.67L22 4.72a1.1 1.1 0 0 0-.5-1.12zm-3.68 3.54-7.95 7.21-.31 3.22-1.22-3.88 9.48-6.55z"/></svg>
+                  <span>Buka Telegram (@nfleep)</span>
+                </a>
+              </div>
+              <div class="lc-sec">Posisi UI</div>
+              <div class="lc-box">
+                <button type="button" class="lc-node-reset" id="lc-reset-ui-btn" style="margin-top:0">Reset Posisi Pill &amp; Panel</button>
+              </div>
             </div>
           </div>
         </div>
-        <div class="cm-foot">Latihan bot / unrated</div>
+        <div class="lc-foot">LawChess ${EXT_VERSION} · ${DEV_NAME}</div>
       `;
       (document.body || document.documentElement).appendChild(panel);
 
@@ -2982,17 +3059,17 @@
         pill.style.top = savedUiPos.pill.top;
         pill.style.right = 'auto';
         pill.style.bottom = 'auto';
-        pill.style.transform = 'none';
+        pill.style.transform = 'translate3d(0,0,0)';
       }
       if (savedUiPos.panel && savedUiPos.panel.left && savedUiPos.panel.top) {
         panel.style.left = savedUiPos.panel.left;
         panel.style.top = savedUiPos.panel.top;
         panel.style.right = 'auto';
         panel.style.bottom = 'auto';
-        panel.style.transform = 'none';
+        panel.style.transform = 'translate3d(0,0,0)';
       }
 
-      makeDraggable(pill, pill.querySelector('.cm-pill-grip'));
+      makeDraggable(pill, pill.querySelector('.lc-pill-grip'));
 
       const openPanel = () => {
         pill.classList.remove('mini');
@@ -3001,20 +3078,20 @@
         clampFloatingToViewport(panel);
       };
 
-      document.getElementById('cm-pill-text').addEventListener('click', (e) => {
+      document.getElementById('lc-pill-text').addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         if (panel.classList.contains('on')) panel.classList.remove('on');
         else openPanel();
       });
 
-      document.getElementById('cm-pill-pause').addEventListener('click', (e) => {
+      document.getElementById('lc-pill-pause').addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
-        const engEl = document.getElementById('cm-eng');
+        const engEl = document.getElementById('lc-eng');
         if (running) { pauseLoopKeepRush(); if (engEl) engEl.checked = false; }
         else { startLoop(); if (engEl) engEl.checked = true; }
       });
 
-      document.getElementById('cm-pill-gear').addEventListener('click', (e) => {
+      document.getElementById('lc-pill-gear').addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         pill.classList.remove('mini');
         panel.classList.toggle('on');
@@ -3024,42 +3101,42 @@
         }
       });
 
-      document.getElementById('cm-mini-btn').addEventListener('click', (e) => {
+      document.getElementById('lc-mini-btn').addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         panel.classList.remove('on');
         pill.classList.add('mini');
         clampFloatingToViewport(pill);
       });
 
-      document.getElementById('cm-step-now-btn')?.addEventListener('click', (e) => {
+      document.getElementById('lc-step-now-btn')?.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         stepNow();
       });
 
-      document.getElementById('cm-reset-ui-btn')?.addEventListener('click', (e) => {
+      document.getElementById('lc-reset-ui-btn')?.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         resetFloatingPositions();
       });
 
-      document.querySelectorAll('.cm-nb').forEach(b => {
+      document.querySelectorAll('.lc-nb').forEach(b => {
         b.onclick = () => {
-          document.querySelectorAll('.cm-nb').forEach(x => x.classList.remove('on'));
-          document.querySelectorAll('.cm-pane').forEach(x => x.classList.remove('on'));
+          document.querySelectorAll('.lc-nb').forEach(x => x.classList.remove('on'));
+          document.querySelectorAll('.lc-pane').forEach(x => x.classList.remove('on'));
           b.classList.add('on');
-          panel.querySelector(`.cm-pane[data-p="${b.dataset.t}"]`)?.classList.add('on');
+          panel.querySelector(`.lc-pane[data-p="${b.dataset.t}"]`)?.classList.add('on');
         };
       });
 
-      document.getElementById('cm-mate-rush-btn').onclick = () => toggleMateRush();
-      document.querySelectorAll('.cm-pc').forEach(c => { c.onclick = () => applyProfile(c.dataset.prof); });
-      document.querySelectorAll('.cm-nc').forEach(c => { c.onclick = () => applyNodePreset(c.dataset.node); });
-      document.getElementById('cm-node-clear').onclick = () => applyNodePreset(null);
-      document.getElementById('cm-eng').onchange = e => {
+      document.getElementById('lc-mate-rush-btn').onclick = () => toggleMateRush();
+      document.querySelectorAll('.lc-pc').forEach(c => { c.onclick = () => applyProfile(c.dataset.prof); });
+      document.querySelectorAll('.lc-nc').forEach(c => { c.onclick = () => applyNodePreset(c.dataset.node); });
+      document.getElementById('lc-node-clear').onclick = () => applyNodePreset(null);
+      document.getElementById('lc-eng').onchange = e => {
         if (e.target.checked) startLoop();
         else pauseLoopKeepRush();
       };
 
-      sw('cm-alien', 'alienGambit', (v) => {
+      sw('lc-alien', 'alienGambit', (v) => {
         syncNodeUI();
         showToast(v ? 'Alien Gambit aktif (Putih)' : 'Alien Gambit nonaktif', v ? 'best' : 'info', 1600);
         if (running) {
@@ -3070,14 +3147,14 @@
         }
       });
 
-      const myColorPick = document.getElementById('cm-my-color');
-      const enColorPick = document.getElementById('cm-en-color');
+      const myColorPick = document.getElementById('lc-my-color');
+      const enColorPick = document.getElementById('lc-en-color');
       if (myColorPick) myColorPick.addEventListener('input', e => setColorValue('my', e.target.value));
       if (enColorPick) enColorPick.addEventListener('input', e => setColorValue('en', e.target.value));
-      document.querySelectorAll('.cm-swatch-my').forEach(btn => {
+      document.querySelectorAll('.lc-swatch-my').forEach(btn => {
         btn.onclick = () => setColorValue('my', btn.dataset.col);
       });
-      document.querySelectorAll('.cm-swatch-en').forEach(btn => {
+      document.querySelectorAll('.lc-swatch-en').forEach(btn => {
         btn.onclick = () => setColorValue('en', btn.dataset.col);
       });
 
@@ -3094,7 +3171,7 @@
         }
       };
 
-      const eloSlider = document.getElementById('cm-elo-r'), eloInput = document.getElementById('cm-elo-in');
+      const eloSlider = document.getElementById('lc-elo-r'), eloInput = document.getElementById('lc-elo-in');
       if (eloSlider) eloSlider.oninput = e => setEloValue(e.target.value, true);
       if (eloInput) {
         eloInput.oninput = e => {
@@ -3105,19 +3182,19 @@
         eloInput.onblur = e => setEloValue(e.target.value, true);
       }
 
-      document.querySelectorAll('.cm-ep').forEach(btn => { btn.onclick = () => setEloValue(btn.dataset.elo, true); });
+      document.querySelectorAll('.lc-ep').forEach(btn => { btn.onclick = () => setEloValue(btn.dataset.elo, true); });
 
-      const mlEl = document.getElementById('cm-ml'), mlvEl = document.getElementById('cm-mlv');
+      const mlEl = document.getElementById('lc-ml'), mlvEl = document.getElementById('lc-mlv');
       if (mlEl) {
         mlEl.value = String(CFG.missLevel);
         if (mlvEl) mlvEl.textContent = 'M' + CFG.missLevel;
         mlEl.oninput = e => { CFG.missLevel = parseInt(e.target.value, 10); if (mlvEl) mlvEl.textContent = 'M' + CFG.missLevel; saveState(); };
       }
 
-      sw('cm-ab', 'antiBlunder', () => {
+      sw('lc-ab', 'antiBlunder', () => {
         if (CFG.profile === 'full') {
           CFG.antiBlunder = true;
-          const el = document.getElementById('cm-ab');
+          const el = document.getElementById('lc-ab');
           if (el) el.checked = true;
         }
         if (running) {
@@ -3128,7 +3205,7 @@
         }
       });
 
-      sw('cm-en', 'showEnemy', v => {
+      sw('lc-en', 'showEnemy', v => {
         if (!v) {
           clearTimeout(enemyWatchdog);
           clearArrows('enemy');
@@ -3142,7 +3219,7 @@
         }
       });
 
-      sw('cm-am', 'autoMove', v => {
+      sw('lc-am', 'autoMove', v => {
         if (!v) {
           clearTimeout(moveTmr);
           clearTimeout(retryTmr);
@@ -3158,18 +3235,18 @@
         }
       });
 
-      sl('cm-d', 'cm-dv', '', 'depth');
-      sl('cm-mt', 'cm-mtv', 'ms', 'movetime');
-      sl('cm-pvr', 'cm-pv', '', 'multiPV');
+      sl('lc-d', 'lc-dv', '', 'depth');
+      sl('lc-mt', 'lc-mtv', 'ms', 'movetime');
+      sl('lc-pvr', 'lc-pv', '', 'multiPV');
 
-      ['cm-mn', 'cm-mx'].forEach(id => {
+      ['lc-mn', 'lc-mx'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
-        const key = id === 'cm-mn' ? 'delayMin' : 'delayMax';
+        const key = id === 'lc-mn' ? 'delayMin' : 'delayMax';
         el.oninput = e => { CFG[key] = parseInt(e.target.value, 10); saveState(); syncDelays(); syncPace(); };
       });
 
-      document.querySelectorAll('.cm-pb').forEach(b => { b.onclick = () => applyPace(b.dataset.p); });
+      document.querySelectorAll('.lc-pb').forEach(b => { b.onclick = () => applyPace(b.dataset.p); });
       document.querySelectorAll('input[type=range]').forEach(r => {
         const upd = () => r.style.setProperty('--pct', (((r.value - r.min) / (r.max - r.min)) * 100) + '%');
         r.addEventListener('input', upd);
@@ -3181,7 +3258,7 @@
     } catch (e) {}
   }
 
-  window.__chessmintpro_cleanup = function () {
+  window.__lawchess_cleanup = function () {
     fullCleanupReset();
     clearTimeout(reinitMainTmr);
     clearTimeout(reinitSecTmr);
@@ -3196,18 +3273,18 @@
     try { if (engSec && engSec !== engMain && typeof engSec.terminate === 'function') engSec.terminate(); } catch (e) {}
     engMain = null;
     engSec = null;
-    ['cm-pill', 'cm-panel', 'cm-style', 'cm-hl-style', 'cm-toast-container'].forEach((id) => {
+    ['lc-pill', 'lc-panel', 'lc-style', 'lc-hl-style', 'lc-toast-container'].forEach((id) => {
       document.getElementById(id)?.remove();
     });
-    document.querySelectorAll('.cm-hl-layer').forEach((el) => el.remove());
+    document.querySelectorAll('.lc-hl-layer').forEach((el) => el.remove());
   };
 
-  function log(m) { try { console.log('[CM]', m); } catch (e) {} }
+  function log(m) { try { console.log('[LC]', m); } catch (e) {} }
 
   function init() {
     buildUI();
     initEngines().catch(() => {});
-    log('Ready v15 — Stable Overlay, Custom Colors & Alien Gambit');
+    log('Ready LawChess v16.0 — Clean UI & About Tab');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
