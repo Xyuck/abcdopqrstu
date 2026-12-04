@@ -1,5 +1,5 @@
 (function () {
-  const STORAGE_KEY = 'chessmint_pro_state_v14';
+  const STORAGE_KEY = 'chessmint_pro_state_v15';
 
   if (typeof window.__chessmintpro_cleanup === 'function') {
     try { window.__chessmintpro_cleanup(); } catch (e) {}
@@ -9,7 +9,7 @@
   const SAFE_MIN = 1200, SAFE_MAX = 6500, COOLDOWN = 1100;
   const FULL_MIN_DELAY = 420, FULL_MAX_DELAY = 800, FULL_COOLDOWN = 240;
   const ELO_MIN = 100, ELO_MAX = 3600;
-  const ARROW_APPEAR_DELAY = 160;
+  const ARROW_APPEAR_DELAY = 120;
 
   const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
   const FILE_MAP = { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 };
@@ -32,45 +32,59 @@
       label: 'Noob',
       tag: 'LOW ELO',
       desc: 'Elo 350 · delay lebar, cocok pemanasan santai',
-      elo: 350, depth: 2, movetime: 140, multiPV: 5, antiBlunder: false,
+      elo: 350, depth: 2, movetime: 140, multiPV: 5, antiBlunder: false, alienGambit: false,
       delayMin: 1800, delayMax: 4200, cooldown: 1000, hop: 150, jitter: 70, jScale: 0.08,
     },
     human: {
       label: 'Human',
       tag: 'FLOW',
       desc: 'Elo 1950 · ritme natural + anti blunder aktif',
-      elo: 1950, depth: 11, movetime: 520, multiPV: 4, antiBlunder: true,
+      elo: 1950, depth: 11, movetime: 520, multiPV: 4, antiBlunder: true, alienGambit: false,
       delayMin: 1100, delayMax: 2400, cooldown: 700, hop: 105, jitter: 40, jScale: 0.05,
     },
     atlet: {
       label: 'Atlet',
       tag: 'PRO PACE',
       desc: 'Elo 2950 · depth 15, respons cepat & presisi',
-      elo: 2950, depth: 15, movetime: 480, multiPV: 3, antiBlunder: true,
+      elo: 2950, depth: 15, movetime: 480, multiPV: 3, antiBlunder: true, alienGambit: false,
       delayMin: 520, delayMax: 1050, cooldown: 320, hop: 70, jitter: 20, jScale: 0.035,
     },
     godmode: {
       label: 'God Mode',
       tag: '3600 MAX',
       desc: 'Elo 3600 · depth 18, tekanan maksimal & delay singkat',
-      elo: 3600, depth: 18, movetime: 650, multiPV: 1, antiBlunder: true,
+      elo: 3600, depth: 18, movetime: 650, multiPV: 1, antiBlunder: true, alienGambit: false,
       delayMin: 140, delayMax: 300, cooldown: 80, hop: 40, jitter: 10, jScale: 0.015,
     },
     hacker: {
       label: 'Hacker',
       tag: 'INSTANT',
       desc: 'Elo 3600 · depth 17, eksekusi taktis super cepat',
-      elo: 3600, depth: 17, movetime: 360, multiPV: 2, antiBlunder: true,
+      elo: 3600, depth: 17, movetime: 360, multiPV: 2, antiBlunder: true, alienGambit: false,
       delayMin: 90, delayMax: 210, cooldown: 50, hop: 35, jitter: 8, jScale: 0.01,
     },
     fastgambit: {
       label: 'Fast Gambit',
-      tag: 'BLITZ',
-      desc: 'Elo 3300 · depth 14, pembukaan agresif & kilat',
-      elo: 3300, depth: 14, movetime: 240, multiPV: 2, antiBlunder: true,
+      tag: 'ALIEN / BLITZ',
+      desc: 'Elo 3300 · depth 14, Alien Gambit & serangan kilat',
+      elo: 3300, depth: 14, movetime: 240, multiPV: 2, antiBlunder: true, alienGambit: true,
       delayMin: 110, delayMax: 240, cooldown: 60, hop: 38, jitter: 10, jScale: 0.015,
     },
   };
+
+  // Alien Gambit line: 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 4.Ng5 d5 5.exd5 Nxd5 6.Nxf7 Kxf7 7.Qf3+ Ke6 8.Nc3 ...
+  const ALIEN_GAMBIT_MOVES = [
+    { board: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR', move: 'e2e4', label: 'Alien 1.e4' },
+    { board: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR', move: 'g1f3', label: 'Alien 2.Nf3' },
+    { board: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R', move: 'f1c4', label: 'Alien 3.Bc4' },
+    { board: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R', move: 'f3g5', label: 'Alien 4.Ng5' },
+    { board: 'r1bqkb1r/ppp2ppp/2n2n2/3pp3/2B1P1N1/8/PPPP1PPP/RNBQK2R', move: 'e4d5', label: 'Alien 5.exd5' },
+    { board: 'r1bqkb1r/ppp2ppp/2n5/3np3/3P2N1/8/PPPP1PPP/RNBQK2R', move: 'g5f7', label: 'Alien 6.Nxf7!' },
+    { board: 'r1bqkb1r/ppp2Kpp/2n5/3np3/3P4/8/PPPP1PPP/RNBQ1R2', move: 'd1f3', label: 'Alien 7.Qf3+' },
+    { board: 'r1bqkb1r/ppp2Kpp/2n5/3np3/3P4/8/PPPP1PPP/RNBQ1R2', move: 'd1h5', label: 'Alien 7.Qh5+' },
+    { board: 'r1bqkb1r/ppp3pp/2n1k3/3np3/3P4/5Q2/PPPP1PPP/RNB1K2R', move: 'b1c3', label: 'Alien 8.Nc3' },
+    { board: 'r1bqkb1r/ppp3pp/2n1k3/3np3/3P4/7Q/PPPP1PPP/RNB1K2R', move: 'b1c3', label: 'Alien 8.Nc3' },
+  ];
 
   const CFG = {
     profile: 'human',
@@ -83,6 +97,9 @@
     pace: 'medium',
     antiBlunder: true,
     showEnemy: true,
+    alienGambit: false,
+    myColorHex: '#60a5fa',
+    enemyColorHex: '#c084fc',
     delayMin: 1600,
     delayMax: 3200,
     missLevel: 4,
@@ -91,9 +108,15 @@
 
   let savedUiPos = { pill: null, panel: null };
 
+  function sanitizeHex(val, fallback) {
+    if (typeof val !== 'string') return fallback;
+    const t = val.trim();
+    return /^#[0-9a-fA-F]{6}$/.test(t) ? t : fallback;
+  }
+
   function loadSavedState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('chessmint_pro_state_v13');
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('chessmint_pro_state_v14') || localStorage.getItem('chessmint_pro_state_v13');
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.cfg && typeof parsed.cfg === 'object') {
@@ -103,6 +126,8 @@
           }
         });
         CFG.mateRush = false;
+        CFG.myColorHex = sanitizeHex(CFG.myColorHex, '#60a5fa');
+        CFG.enemyColorHex = sanitizeHex(CFG.enemyColorHex, '#c084fc');
         if (CFG.nodePreset && !NODE_PRESETS[CFG.nodePreset]) CFG.nodePreset = null;
         if (!PROFILES[CFG.profile]) CFG.profile = 'human';
         if (!PACE[CFG.pace]) CFG.pace = 'medium';
@@ -122,7 +147,12 @@
         panel: panel && panel.style.left ? { left: panel.style.left, top: panel.style.top } : savedUiPos.panel,
       };
       savedUiPos = pos;
-      const cfgCopy = { ...CFG, mateRush: false };
+      const cfgCopy = {
+        ...CFG,
+        mateRush: false,
+        myColorHex: sanitizeHex(CFG.myColorHex, '#60a5fa'),
+        enemyColorHex: sanitizeHex(CFG.enemyColorHex, '#c084fc'),
+      };
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ cfg: cfgCopy, uiPos: pos }));
     } catch (e) {}
   }
@@ -131,6 +161,12 @@
 
   function getActiveNodePreset() {
     return CFG.nodePreset && NODE_PRESETS[CFG.nodePreset] ? NODE_PRESETS[CFG.nodePreset] : null;
+  }
+
+  function isAlienGambitEnabled() {
+    if (CFG.alienGambit) return true;
+    const np = getActiveNodePreset();
+    return Boolean(np && np.alienGambit);
   }
 
   // ── STATE ────────────────────────────────────────────────────────────────────
@@ -143,6 +179,7 @@
   let domSnapKey = '', domPieceMap = null;
   let reinitMainTmr = null, reinitSecTmr = null;
   let lastReachedDepth = 0, lastWinPct = '50.0';
+  let boardResizeObs = null, boardMutObs = null, observedBoardEl = null;
 
   let prevBoardMap = null, prevBoardPart = '';
   let castlingRights = { wk: true, wq: true, bk: true, bq: true };
@@ -310,6 +347,70 @@
     if (!f || !r) return null;
     const entry = scanBoardPieces(board).get(`${f}${r}`);
     return entry ? { color: entry.color, type: entry.type } : null;
+  }
+
+  function isMoveLegalOnBoard(board, mv, turn) {
+    if (!board || !mv || mv.length < 4) return false;
+    const from = mv.slice(0, 2).toLowerCase(), to = mv.slice(2, 4).toLowerCase();
+    if (from === to) return false;
+    const ff = FILE_MAP[from[0]], fr = parseInt(from[1], 10);
+    const tf = FILE_MAP[to[0]], tr = parseInt(to[1], 10);
+    if (!ff || !fr || !tf || !tr) return false;
+    const m = scanBoardPieces(board);
+    const src = m.get(`${ff}${fr}`);
+    if (!src || src.color !== turn) return false;
+    const dst = m.get(`${tf}${tr}`);
+    if (dst && dst.color === turn) return false;
+
+    const df = tf - ff, dr = tr - fr;
+    const adf = Math.abs(df), adr = Math.abs(dr);
+    const t = src.type;
+
+    if (t === 'p') {
+      const dir = turn === 'w' ? 1 : -1;
+      const startRank = turn === 'w' ? 2 : 7;
+      if (df === 0 && dr === dir && !dst) return true;
+      if (df === 0 && dr === 2 * dir && fr === startRank && !dst && !m.get(`${ff}${fr + dir}`)) return true;
+      if (adf === 1 && dr === dir && dst && dst.color !== turn) return true;
+      if (adf === 1 && dr === dir && !dst && enPassantSq === to) return true;
+      return false;
+    }
+    if (t === 'n') return (adf === 1 && adr === 2) || (adf === 2 && adr === 1);
+    if (t === 'k') {
+      if (adf <= 1 && adr <= 1) return true;
+      if (adr === 0 && adf === 2 && fr === (turn === 'w' ? 1 : 8) && ff === 5) return true;
+      return false;
+    }
+
+    const dirs = [];
+    if (t === 'b' || t === 'q') dirs.push([1, 1], [1, -1], [-1, 1], [-1, -1]);
+    if (t === 'r' || t === 'q') dirs.push([1, 0], [-1, 0], [0, 1], [0, -1]);
+    for (const [sdx, sdy] of dirs) {
+      let step = 1;
+      while (step <= 8) {
+        const cf = ff + sdx * step, cr = fr + sdy * step;
+        if (cf < 1 || cf > 8 || cr < 1 || cr > 8) break;
+        if (cf === tf && cr === tr) return true;
+        if (m.get(`${cf}${cr}`)) break;
+        step++;
+      }
+    }
+    return false;
+  }
+
+  function getAlienGambitMove(fen) {
+    if (!isAlienGambitEnabled() || !fen) return null;
+    if (myColor() !== 'w' || getTurn(fen) !== 'w') return null;
+    const board = getBoard();
+    if (!board) return null;
+    const bPart = getBoardPart(fen);
+    for (let i = 0; i < ALIEN_GAMBIT_MOVES.length; i++) {
+      const item = ALIEN_GAMBIT_MOVES[i];
+      if (bPart === item.board && isMoveLegalOnBoard(board, item.move, 'w')) {
+        return item;
+      }
+    }
+    return null;
   }
 
   function isCheckmateBannerVisible() {
@@ -568,6 +669,11 @@
       mateRushSearching = false;
       const f = getFen();
       if (!f || !isMyTurn(f)) return;
+      const alien = getAlienGambitMove(f);
+      if (alien) {
+        handleBest(alien.move, { score: 1.4, depth: 1, winPct: '62.0', tag: alien.label }, tok, f);
+        return;
+      }
       const lines = Object.values(bLines).filter(l => l && l.move);
       const picked = pickStrongMove(lines, '', fen || f);
       if (picked && picked.move) {
@@ -623,8 +729,14 @@
         return;
       }
       if (!curFen || !isMyTurn(curFen)) {
-        clearArrows('best');
         bResult = null;
+        requestOverlaySync();
+        return;
+      }
+
+      const alien = !mateRushActive ? getAlienGambitMove(fSnap || curFen) : null;
+      if (alien) {
+        handleBest(alien.move, { score: 1.4, depth: 1, winPct: '62.0', tag: alien.label }, tok, fSnap || curFen);
         return;
       }
 
@@ -899,6 +1011,14 @@
       askMateRush(fen);
       return;
     }
+
+    const alien = getAlienGambitMove(fen);
+    if (alien) {
+      bTok++;
+      handleBest(alien.move, { score: 1.4, depth: 1, winPct: '62.0', tag: alien.label }, bTok, fen);
+      return;
+    }
+
     bTok++;
     bFen = fen;
     bLines = {};
@@ -1235,7 +1355,7 @@
     const tf = FILE_MAP[to[0]], tr = parseInt(to[1], 10);
     if (eK && tf && tr) {
       const dist = Math.abs(tf - eK.f) + Math.abs(tr - eK.r);
-      const aggBoost = (mateRushActive || CFG.nodePreset === 'fastgambit') ? 2.1 : 1.25;
+      const aggBoost = (mateRushActive || CFG.nodePreset === 'fastgambit' || isAlienGambitEnabled()) ? 2.1 : 1.25;
       if (dist <= 2) adj += aggBoost * eloScale;
       else if (dist <= 4) adj += 0.65 * eloScale;
     }
@@ -1602,13 +1722,17 @@
     const host = getArrowHost(board);
     if (!host) return null;
     let layer = host.querySelector('.cm-hl-layer');
-    if (!layer) {
+    if (!layer || !layer.isConnected) {
       layer = document.createElement('div');
       layer.className = 'cm-hl-layer';
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.classList.add('cm-hl-svg');
       layer.appendChild(svg);
       host.appendChild(layer);
+    } else if (!layer.querySelector('.cm-hl-svg')) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.classList.add('cm-hl-svg');
+      layer.appendChild(svg);
     }
     const bRect = board.getBoundingClientRect(), hRect = host.getBoundingClientRect();
     const W = Math.round(bRect.width || board.offsetWidth);
@@ -1622,6 +1746,39 @@
     layer.style.height = H + 'px';
     layer.style.zIndex = '9999';
     return { layer, svg: layer.querySelector('.cm-hl-svg'), W, H, left, top };
+  }
+
+  function requestOverlaySync() {
+    if (!running) return;
+    lastOverlaySig = '';
+    requestAnimationFrame(() => {
+      if (running) renderOverlays();
+    });
+  }
+
+  function attachBoardObservers(board) {
+    if (!board || observedBoardEl === board) return;
+    if (boardResizeObs) { try { boardResizeObs.disconnect(); } catch (e) {} }
+    if (boardMutObs) { try { boardMutObs.disconnect(); } catch (e) {} }
+    observedBoardEl = board;
+
+    if (typeof ResizeObserver === 'function') {
+      boardResizeObs = new ResizeObserver(() => {
+        if (running) requestOverlaySync();
+      });
+      boardResizeObs.observe(board);
+    }
+
+    if (typeof MutationObserver === 'function') {
+      boardMutObs = new MutationObserver(() => {
+        if (!running) return;
+        const host = getArrowHost(board);
+        const layerMissing = !(host && host.querySelector('.cm-hl-layer'));
+        if (layerMissing) requestOverlaySync();
+      });
+      const target = getArrowHost(board) || board;
+      boardMutObs.observe(target, { childList: true, subtree: false });
+    }
   }
 
   function clearArrows(type = 'all') {
@@ -1679,6 +1836,7 @@
     if (!running) return;
     const board = getBoard();
     if (!board) return;
+    attachBoardObservers(board);
     const ctx = getOrCreateLayer(board);
     if (!ctx || !ctx.svg) return;
 
@@ -1686,34 +1844,35 @@
     const mineTurn = isMyTurn(fen);
     const bestMv = (mineTurn && bResult && bResult.mv) ? bResult.mv : '';
     const bestPct = (mineTurn && bResult && bResult.info) ? (bResult.info.winPct || '') : '';
-    const bestColor = mateRushActive ? '#f87171' : '#60a5fa';
+    const myCol = mateRushActive ? '#f87171' : sanitizeHex(CFG.myColorHex, '#60a5fa');
+    const oppCol = sanitizeHex(CFG.enemyColorHex, '#c084fc');
     const enemyList = (CFG.showEnemy && Array.isArray(lastEnemyMoves))
       ? lastEnemyMoves.slice(0, Math.max(1, Math.min(5, CFG.multiPV || 3)))
       : [];
 
-    const sig = `${ctx.W}x${ctx.H}|${ctx.left},${ctx.top}|${isFlipped()}|${mineTurn}|${bestMv}|${bestPct}|${bestColor}|${enemyList.map(e => e.move).join(',')}`;
-    if (sig === lastOverlaySig) return;
+    const sig = `${ctx.W}x${ctx.H}|${ctx.left},${ctx.top}|${isFlipped()}|${mineTurn}|${bestMv}|${bestPct}|${myCol}|${oppCol}|${enemyList.map(e => e.move).join(',')}`;
+    if (sig === lastOverlaySig && ctx.layer.isConnected && ctx.svg.children.length > 0) return;
     lastOverlaySig = sig;
 
     const { layer, svg, W, H } = ctx;
-    const thick = (W / 8) * 0.072;
+    const thick = (W / 8) * 0.074;
     let svgHtml = '';
 
     enemyList.forEach((l, i) => {
       if (!l || !l.move || l.move.length < 4) return;
-      const alpha = i === 0 ? 0.68 : i === 1 ? 0.42 : 0.26;
+      const alpha = i === 0 ? 0.78 : i === 1 ? 0.48 : 0.30;
       const pFrom = buildCornerPaths(l.move.slice(0, 2), W, H, isFlipped());
       const pTo = buildCornerPaths(l.move.slice(2, 4), W, H, isFlipped());
-      if (pFrom) svgHtml += `<path class="cm-enemy-path" d="${pFrom}" stroke="#94a3b8" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${(alpha * 0.65).toFixed(2)}"/>`;
-      if (pTo) svgHtml += `<path class="cm-enemy-path" d="${pTo}" stroke="#94a3b8" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${alpha.toFixed(2)}"/>`;
+      if (pFrom) svgHtml += `<path class="cm-enemy-path" d="${pFrom}" stroke="${oppCol}" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${(alpha * 0.65).toFixed(2)}"/>`;
+      if (pTo) svgHtml += `<path class="cm-enemy-path" d="${pTo}" stroke="${oppCol}" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="${alpha.toFixed(2)}"/>`;
     });
 
     layer.querySelectorAll('.cm-hl-pct').forEach(el => el.remove());
     if (bestMv && bestMv.length >= 4) {
       const pFrom = buildCornerPaths(bestMv.slice(0, 2), W, H, isFlipped());
       const pTo = buildCornerPaths(bestMv.slice(2, 4), W, H, isFlipped());
-      if (pFrom) svgHtml += `<path class="cm-best-path" d="${pFrom}" stroke="${bestColor}" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.65"/>`;
-      if (pTo) svgHtml += `<path class="cm-best-path" d="${pTo}" stroke="${bestColor}" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.96"/>`;
+      if (pFrom) svgHtml += `<path class="cm-best-path" d="${pFrom}" stroke="${myCol}" stroke-width="${(thick * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.70"/>`;
+      if (pTo) svgHtml += `<path class="cm-best-path" d="${pTo}" stroke="${myCol}" stroke-width="${thick.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.98"/>`;
 
       if (bestPct) {
         const fc = FILE_MAP[bestMv[2].toLowerCase()], fr = parseInt(bestMv[3], 10);
@@ -1723,6 +1882,7 @@
           badge.className = 'cm-hl-pct';
           badge.style.left = Math.round(x + sw / 2) + 'px';
           badge.style.top = Math.max(12, Math.round(y + sw * 0.04)) + 'px';
+          badge.style.borderColor = myCol;
           badge.textContent = bestPct + '%';
           layer.appendChild(badge);
         }
@@ -1734,20 +1894,19 @@
 
   function scheduleBestArrowAppear(mv, targetBoardHash, info) {
     clearTimeout(bestAppearTmr);
-    const delayMs = mateRushActive ? 40 : getActiveNodePreset() ? 70 : CFG.profile === 'full' ? 100 : ARROW_APPEAR_DELAY;
+    const delayMs = mateRushActive ? 25 : getActiveNodePreset() ? 45 : CFG.profile === 'full' ? 60 : ARROW_APPEAR_DELAY;
     bestAppearTmr = setTimeout(() => {
       if (!running) return;
       const curFen = getFen();
       if (!curFen || !isMyTurn(curFen) || getBoardPart(curFen) !== targetBoardHash) return;
-      renderOverlays();
+      requestOverlaySync();
     }, delayMs);
   }
 
   function renderEnemyArrows(lines) {
     if (!CFG.showEnemy || !running || !Array.isArray(lines)) return;
     lastEnemyMoves = lines;
-    lastOverlaySig = '';
-    renderOverlays();
+    requestOverlaySync();
   }
 
   function syncArrowsNow(fen) {
@@ -1755,11 +1914,11 @@
     const bHash = getBoardPart(fen);
     if (!isMyTurn(fen)) {
       bResult = null;
-      renderOverlays();
+      requestOverlaySync();
       return false;
     }
     if (bResult && getBoardPart(bResult.fen) === bHash && bResult.mv) {
-      renderOverlays();
+      requestOverlaySync();
       return true;
     }
     return false;
@@ -1769,7 +1928,8 @@
     if (tok !== bTok || !running) return;
     const fen = fenSnap || getFen();
     if (!isMyTurn(fen)) {
-      clearArrows('best');
+      bResult = null;
+      requestOverlaySync();
       return;
     }
     const bHash = getBoardPart(fen);
@@ -1785,9 +1945,9 @@
     }
 
     scheduleBestArrowAppear(mv, bHash, info);
-    const sc = info ? (info.isMate ? `M${info.mateIn}` : (info.score >= 0 ? '+' : '') + info.score.toFixed(2)) : '+0.00';
-    updateTelemetryMeta(info && info.depth ? info.depth : getEffectiveEngineParams().depth, info.winPct);
-    updatePillEval(mv, info ? info.score : 0, info ? info.isMate : false, info ? info.mateIn : 0);
+    const sc = info.tag ? info.tag : (info.isMate ? `M${info.mateIn}` : (info.score >= 0 ? '+' : '') + info.score.toFixed(2));
+    updateTelemetryMeta(info.depth ? info.depth : getEffectiveEngineParams().depth, info.winPct);
+    updatePillEval(mv, info.score || 0, info.isMate || false, info.mateIn || 0);
     setStatus(`${formatMoveLabel(mv)} ${sc} · ${info.winPct}%`);
     if (CFG.autoMove || mateRushActive) scheduleAutoMove(mv, fen, '', info);
   }
@@ -1808,8 +1968,7 @@
     lastEnemyMoves = picked;
     lastEnemyBoardKey = bHash;
     enemyAnalyzedForBoard = bHash;
-    lastOverlaySig = '';
-    renderOverlays();
+    requestOverlaySync();
 
     if (picked.length && prevBestScoreForUs !== null) {
       const topLine = picked[0];
@@ -1942,7 +2101,7 @@
             if (afterBoardHash && afterBoardHash !== beforeBoardHash) {
               lastMovedBoard = afterBoardHash;
               bResult = null;
-              lastOverlaySig = '';
+              requestOverlaySync();
               if (mateRushActive) scheduleMateRetry(160);
             }
           } finally {
@@ -1970,9 +2129,12 @@
       showToast('Bukan giliranmu', 'info', 1400);
       return;
     }
-    const mv = (bResult && getBoardPart(bResult.fen) === getBoardPart(fen) && bResult.mv)
-      ? bResult.mv
-      : fallbackMove(fen);
+    const alien = getAlienGambitMove(fen);
+    const mv = alien
+      ? alien.move
+      : (bResult && getBoardPart(bResult.fen) === getBoardPart(fen) && bResult.mv)
+        ? bResult.mv
+        : fallbackMove(fen);
     if (!mv) return;
     clearTimeout(moveTmr);
     clearTimeout(retryTmr);
@@ -2074,10 +2236,13 @@
       const board = getBoard();
       const fen = board ? fenFromDom(board) : null;
       if (!fen) {
-        clearArrows('best');
+        bResult = null;
+        requestOverlaySync();
         setStatus('No board');
         return;
       }
+
+      attachBoardObservers(board);
 
       if (isGameOverBoard(board)) {
         if (mateRushActive) stopMateRush('Checkmate!');
@@ -2107,7 +2272,7 @@
         autoMovePending = false;
         scheduledBoardHash = '';
         bResult = null;
-        renderOverlays();
+        requestOverlaySync();
         const pred = lastEnemyMoves[0] ? `${formatMoveLabel(lastEnemyMoves[0].move)} · Opp` : 'Opp turn';
         setStatus(pred);
         if (mateRushActive) scheduleMateRetry(200);
@@ -2121,6 +2286,14 @@
         } else if ((CFG.autoMove || mateRushActive) && !autoMovePending && lastMovedBoard !== bHash && bResult && getBoardPart(bResult.fen) === bHash) {
           scheduleAutoMove(bResult.mv, fen, '', bResult.info);
         }
+        requestOverlaySync();
+        return;
+      }
+
+      const alien = getAlienGambitMove(fen);
+      if (alien && (!bResult || getBoardPart(bResult.fen) !== bHash || bResult.mv !== alien.move)) {
+        lastBoardHash = bHash;
+        handleBest(alien.move, { score: 1.4, depth: 1, winPct: '62.0', tag: alien.label }, bTok, fen);
         return;
       }
 
@@ -2230,7 +2403,7 @@
     if (pillText) pillText.textContent = mvStr === '—' ? scStr : `${mvStr} · ${scStr}`;
     if (evalEl) {
       evalEl.textContent = scStr;
-      evalEl.style.color = score > 0.3 ? '#60a5fa' : score < -0.3 ? '#c084fc' : '#e2e8f0';
+      evalEl.style.color = score > 0.3 ? CFG.myColorHex : score < -0.3 ? CFG.enemyColorHex : '#e2e8f0';
     }
     clampFloatingToViewport(document.getElementById('cm-pill'));
   }
@@ -2284,6 +2457,34 @@
     showToast('Posisi UI di-reset', 'info', 1400);
   }
 
+  function syncColorUI() {
+    CFG.myColorHex = sanitizeHex(CFG.myColorHex, '#60a5fa');
+    CFG.enemyColorHex = sanitizeHex(CFG.enemyColorHex, '#c084fc');
+    const myInput = document.getElementById('cm-my-color');
+    const enInput = document.getElementById('cm-en-color');
+    const myHexLbl = document.getElementById('cm-my-color-hex');
+    const enHexLbl = document.getElementById('cm-en-color-hex');
+    if (myInput) myInput.value = CFG.myColorHex;
+    if (enInput) enInput.value = CFG.enemyColorHex;
+    if (myHexLbl) myHexLbl.textContent = CFG.myColorHex.toUpperCase();
+    if (enHexLbl) enHexLbl.textContent = CFG.enemyColorHex.toUpperCase();
+    document.querySelectorAll('.cm-swatch-my').forEach(btn => {
+      btn.classList.toggle('on', btn.dataset.col && btn.dataset.col.toLowerCase() === CFG.myColorHex.toLowerCase());
+    });
+    document.querySelectorAll('.cm-swatch-en').forEach(btn => {
+      btn.classList.toggle('on', btn.dataset.col && btn.dataset.col.toLowerCase() === CFG.enemyColorHex.toLowerCase());
+    });
+  }
+
+  function setColorValue(target, hexVal) {
+    const clean = sanitizeHex(hexVal, target === 'my' ? '#60a5fa' : '#c084fc');
+    if (target === 'my') CFG.myColorHex = clean;
+    else CFG.enemyColorHex = clean;
+    saveState();
+    syncColorUI();
+    requestOverlaySync();
+  }
+
   function syncEloUI(commitInput = true) {
     CFG.elo = clampElo(CFG.elo);
     const np = getActiveNodePreset();
@@ -2318,12 +2519,15 @@
     });
     const st = document.getElementById('cm-node-active-lbl');
     const np = getActiveNodePreset();
+    const alienTag = isAlienGambitEnabled() ? ' · Alien Gambit' : '';
     if (st) {
-      if (np && mateRushActive) st.textContent = `${np.label} · Mate Rush 3600`;
-      else if (np) st.textContent = `${np.label} · ${np.elo} Elo · d${np.depth}`;
-      else if (mateRushActive) st.textContent = 'Standard · Mate Rush 3600';
-      else st.textContent = 'Standard Mode';
+      if (np && mateRushActive) st.textContent = `${np.label} · Mate Rush 3600${alienTag}`;
+      else if (np) st.textContent = `${np.label} · ${np.elo} Elo · d${np.depth}${alienTag}`;
+      else if (mateRushActive) st.textContent = `Standard · Mate Rush 3600${alienTag}`;
+      else st.textContent = `Standard Mode${alienTag}`;
     }
+    const agEl = document.getElementById('cm-alien');
+    if (agEl) agEl.checked = isAlienGambitEnabled();
   }
 
   function syncProfileUI() {
@@ -2341,6 +2545,7 @@
     }
     syncEloUI(true);
     syncNodeUI();
+    syncColorUI();
     syncDelays();
     syncPace();
   }
@@ -2366,6 +2571,7 @@
   function applyNodePreset(key) {
     if (!key || !NODE_PRESETS[key]) {
       CFG.nodePreset = null;
+      CFG.alienGambit = false;
       saveState();
       syncProfileUI();
       applyEloToEngine();
@@ -2374,12 +2580,13 @@
       const np = NODE_PRESETS[key];
       CFG.nodePreset = key;
       CFG.antiBlunder = Boolean(np.antiBlunder);
+      CFG.alienGambit = Boolean(np.alienGambit);
       const abEl = document.getElementById('cm-ab');
       if (abEl) abEl.checked = CFG.antiBlunder;
       saveState();
       syncProfileUI();
       applyEloToEngine();
-      showToast(`${np.label} · ${np.elo} Elo`, 'best', 1600);
+      showToast(`${np.label} · ${np.elo} Elo${np.alienGambit ? ' · Alien Gambit' : ''}`, 'best', 1700);
     }
     if (running) {
       clearInterval(loopIv);
@@ -2446,7 +2653,7 @@
   function sw(id, key, onChange) {
     const el = document.getElementById(id);
     if (!el) return;
-    el.checked = CFG[key];
+    el.checked = Boolean(CFG[key]);
     el.onchange = e => { CFG[key] = e.target.checked; saveState(); if (onChange) onChange(e.target.checked); };
   }
 
@@ -2497,10 +2704,10 @@
     addWinListener('touchend', onUp);
     addWinListener('resize', () => {
       clampFloatingToViewport(el);
-      if (running) { lastOverlaySig = ''; renderOverlays(); }
+      if (running) requestOverlaySync();
     });
     addWinListener('scroll', () => {
-      if (running) { lastOverlaySig = ''; renderOverlays(); }
+      if (running) requestOverlaySync();
     }, { passive: true });
   }
 
@@ -2617,6 +2824,14 @@
         .cm-pace{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}
         .cm-pb{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:9px;color:var(--cm-tx3);font-size:10.5px;font-weight:650;padding:6px 4px;cursor:pointer}
         .cm-pb.on{background:rgba(96,165,250,.14);border-color:rgba(96,165,250,.38);color:var(--cm-tx)}
+        .cm-color-card{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:9px 10px;margin-bottom:8px}
+        .cm-color-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+        .cm-color-lbl{font-size:11px;font-weight:650;color:var(--cm-tx)}
+        .cm-color-hex{font-size:10px;font-weight:700;color:var(--cm-tx2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+        .cm-color-ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+        input[type=color].cm-cpick{width:28px;height:22px;padding:0;border:1px solid var(--cm-border2);border-radius:6px;background:transparent;cursor:pointer}
+        .cm-sw{width:18px;height:18px;border-radius:999px;border:1.5px solid rgba(255,255,255,.18);cursor:pointer;padding:0;transition:transform .12s ease,border-color .12s ease}
+        .cm-sw.on{transform:scale(1.12);border-color:#ffffff}
         .cm-box{background:var(--cm-surf);border:1px solid var(--cm-border);border-radius:10px;padding:8px 10px;font-size:10px;color:var(--cm-tx2);margin-bottom:6px}
         .cm-box-h{font-size:10.5px;font-weight:650;color:var(--cm-tx);margin-bottom:3px}
         .cm-stat{font-size:10.5px;font-weight:700;color:var(--cm-tx)}
@@ -2644,13 +2859,16 @@
         </button>
       `).join('');
 
+      const mySwatches = ['#60a5fa', '#34d399', '#a78bfa', '#f472b6', '#fbbf24'];
+      const enSwatches = ['#c084fc', '#f87171', '#fb923c', '#38bdf8', '#94a3b8'];
+
       const panel = document.createElement('div');
       panel.id = 'cm-panel';
       panel.innerHTML = `
         <div class="cm-hd">
           <div class="cm-brand">
             <span class="cm-brand-name">ChessMint</span>
-            <span class="cm-badge vio">V14</span>
+            <span class="cm-badge vio">V15</span>
             <span class="cm-badge" id="cm-eng-count">INIT</span>
           </div>
           <button id="cm-mini-btn" class="cm-pill-btn" type="button" title="Minimize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -2695,6 +2913,7 @@
                   <button type="button" class="cm-ep" data-elo="3200">3200</button>
                 </div>
               </div>
+              <div class="cm-row"><div><span class="cm-rl">Alien Gambit</span><span class="cm-rs">6.Nxf7! &amp; serangan terbuka (Putih)</span></div><label class="sw"><input type="checkbox" id="cm-alien"><span class="sl"></span></label></div>
               <div class="cm-row" id="cm-ab-row"><div><span class="cm-rl">Anti Blunder</span><span class="cm-rs">Proteksi keculik &amp; mat paksa</span></div><label class="sw"><input type="checkbox" id="cm-ab"><span class="sl"></span></label></div>
               <div class="cm-row"><div><span class="cm-rl">Analisis Musuh</span><span class="cm-rs">Worker ke-2 paralel rencana lawan</span></div><label class="sw"><input type="checkbox" id="cm-en"><span class="sl"></span></label></div>
               <div class="cm-slr" id="cm-miss-wrap">
@@ -2722,6 +2941,21 @@
               </div>
             </div>
             <div class="cm-pane" data-p="sliders">
+              <div class="cm-sec">Warna Kotak</div>
+              <div class="cm-color-card">
+                <div class="cm-color-hd"><span class="cm-color-lbl">Kotak Kamu (Best)</span><span class="cm-color-hex" id="cm-my-color-hex">${CFG.myColorHex.toUpperCase()}</span></div>
+                <div class="cm-color-ctl">
+                  <input type="color" class="cm-cpick" id="cm-my-color" value="${CFG.myColorHex}">
+                  ${mySwatches.map(col => `<button type="button" class="cm-sw cm-swatch-my" data-col="${col}" style="background:${col}" title="${col}"></button>`).join('')}
+                </div>
+              </div>
+              <div class="cm-color-card">
+                <div class="cm-color-hd"><span class="cm-color-lbl">Kotak Musuh (Opp)</span><span class="cm-color-hex" id="cm-en-color-hex">${CFG.enemyColorHex.toUpperCase()}</span></div>
+                <div class="cm-color-ctl">
+                  <input type="color" class="cm-cpick" id="cm-en-color" value="${CFG.enemyColorHex}">
+                  ${enSwatches.map(col => `<button type="button" class="cm-sw cm-swatch-en" data-col="${col}" style="background:${col}" title="${col}"></button>`).join('')}
+                </div>
+              </div>
               <div class="cm-sec">Delay Manual</div>
               <div class="cm-slr"><div class="cm-slr-top"><span class="cm-slr-lbl">Min</span><span class="cm-slr-val" id="cm-mnv">${CFG.delayMin}ms</span></div><input type="range" id="cm-mn" min="${SAFE_MIN}" max="${SAFE_MAX}" step="100" value="${CFG.delayMin}"></div>
               <div class="cm-slr"><div class="cm-slr-top"><span class="cm-slr-lbl">Max</span><span class="cm-slr-val" id="cm-mxv">${CFG.delayMax}ms</span></div><input type="range" id="cm-mx" min="${SAFE_MIN}" max="${SAFE_MAX}" step="100" value="${CFG.delayMax}"></div>
@@ -2732,10 +2966,10 @@
               <div class="cm-slr"><div class="cm-slr-top"><span class="cm-slr-lbl">MultiPV</span><span class="cm-slr-val" id="cm-pv">${CFG.multiPV}</span></div><input type="range" id="cm-pvr" min="1" max="5" value="${CFG.multiPV}"></div>
             </div>
             <div class="cm-pane" data-p="info">
-              <div class="cm-sec">Dual Engine</div>
-              <div class="cm-box"><div class="cm-box-h">Arsitektur</div>Dual worker Stockfish dengan node lock, Mate Rush persisten, dan proteksi anti-overlap.</div>
-              <div class="cm-sec">FEN &amp; UI</div>
-              <div class="cm-box">Pelacakan rokade &amp; en passant, anti-drag, Step Now instan, dan penyimpanan otomatis.<br><button type="button" class="cm-node-reset" id="cm-reset-ui-btn">Reset Posisi Pill &amp; Panel</button></div>
+              <div class="cm-sec">Repertoire &amp; Overlay</div>
+              <div class="cm-box"><div class="cm-box-h">Alien Gambit &amp; Warna</div>Jalur <code>1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 4.Ng5 d5 5.exd5 Nxd5 6.Nxf7</code> dengan observer kotak anti-hilang dan kustom warna bidak/musuh.</div>
+              <div class="cm-sec">Posisi UI</div>
+              <div class="cm-box">Posisi pill, panel, warna, dan konfigurasi tersimpan otomatis.<br><button type="button" class="cm-node-reset" id="cm-reset-ui-btn">Reset Posisi Pill &amp; Panel</button></div>
             </div>
           </div>
         </div>
@@ -2824,6 +3058,28 @@
         if (e.target.checked) startLoop();
         else pauseLoopKeepRush();
       };
+
+      sw('cm-alien', 'alienGambit', (v) => {
+        syncNodeUI();
+        showToast(v ? 'Alien Gambit aktif (Putih)' : 'Alien Gambit nonaktif', v ? 'best' : 'info', 1600);
+        if (running) {
+          lastBoardHash = '';
+          scheduledBoardHash = '';
+          bResult = null;
+          tick();
+        }
+      });
+
+      const myColorPick = document.getElementById('cm-my-color');
+      const enColorPick = document.getElementById('cm-en-color');
+      if (myColorPick) myColorPick.addEventListener('input', e => setColorValue('my', e.target.value));
+      if (enColorPick) enColorPick.addEventListener('input', e => setColorValue('en', e.target.value));
+      document.querySelectorAll('.cm-swatch-my').forEach(btn => {
+        btn.onclick = () => setColorValue('my', btn.dataset.col);
+      });
+      document.querySelectorAll('.cm-swatch-en').forEach(btn => {
+        btn.onclick = () => setColorValue('en', btn.dataset.col);
+      });
 
       const setEloValue = (val, commitInput = true) => {
         CFG.elo = clampElo(val);
@@ -2929,6 +3185,9 @@
     fullCleanupReset();
     clearTimeout(reinitMainTmr);
     clearTimeout(reinitSecTmr);
+    if (boardResizeObs) { try { boardResizeObs.disconnect(); } catch (e) {} boardResizeObs = null; }
+    if (boardMutObs) { try { boardMutObs.disconnect(); } catch (e) {} boardMutObs = null; }
+    observedBoardEl = null;
     while (boundWindowListeners.length) {
       const [type, fn, opts] = boundWindowListeners.pop();
       try { window.removeEventListener(type, fn, opts); } catch (e) {}
@@ -2948,7 +3207,7 @@
   function init() {
     buildUI();
     initEngines().catch(() => {});
-    log('Ready v14 — Optimized UI & Engine');
+    log('Ready v15 — Stable Overlay, Custom Colors & Alien Gambit');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
