@@ -100,6 +100,7 @@
     movetime: 550,
     multiPV: 3,
     autoMove: false,
+    autoStartEngine: false,
     pace: 'medium',
     antiBlunder: true,
     showEnemy: true,
@@ -110,6 +111,7 @@
     delayMax: 3200,
     missLevel: 4,
     mateRush: false,
+    activeTab: 'engine',
   };
 
   let savedUiPos = { pill: null, panel: null };
@@ -120,9 +122,19 @@
     return /^#[0-9a-fA-F]{6}$/.test(t) ? t : fallback;
   }
 
+  function sanitizePos(pos) {
+    if (!pos || typeof pos !== 'object') return null;
+    if (typeof pos.left !== 'string' || typeof pos.top !== 'string') return null;
+    if (!/^-?\d+(\.\d+)?px$/.test(pos.left) || !/^-?\d+(\.\d+)?px$/.test(pos.top)) return null;
+    return { left: pos.left, top: pos.top };
+  }
+
   function loadSavedState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('chessmint_pro_state_v16') || localStorage.getItem('chessmint_pro_state_v15');
+      const raw =
+        localStorage.getItem(STORAGE_KEY) ||
+        localStorage.getItem('chessmint_pro_state_v16') ||
+        localStorage.getItem('chessmint_pro_state_v15');
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.cfg && typeof parsed.cfg === 'object') {
@@ -137,9 +149,27 @@
         if (CFG.nodePreset && !NODE_PRESETS[CFG.nodePreset]) CFG.nodePreset = null;
         if (!PROFILES[CFG.profile]) CFG.profile = 'human';
         if (!PACE[CFG.pace]) CFG.pace = 'medium';
+        CFG.elo = clampElo(CFG.elo);
+        CFG.depth = Math.max(5, Math.min(18, parseInt(CFG.depth, 10) || 10));
+        CFG.movetime = Math.max(250, Math.min(1500, parseInt(CFG.movetime, 10) || 550));
+        CFG.multiPV = Math.max(1, Math.min(5, parseInt(CFG.multiPV, 10) || 3));
+        CFG.missLevel = Math.max(1, Math.min(4, parseInt(CFG.missLevel, 10) || 4));
+        CFG.delayMin = Math.max(SAFE_MIN, Math.min(SAFE_MAX, parseInt(CFG.delayMin, 10) || 1600));
+        CFG.delayMax = Math.max(CFG.delayMin + 300, Math.min(SAFE_MAX, parseInt(CFG.delayMax, 10) || 3200));
+        CFG.autoMove = Boolean(CFG.autoMove);
+        CFG.autoStartEngine = Boolean(CFG.autoStartEngine);
+        CFG.antiBlunder = Boolean(CFG.antiBlunder);
+        CFG.showEnemy = Boolean(CFG.showEnemy);
+        CFG.alienGambit = Boolean(CFG.alienGambit);
+        if (!['engine', 'node', 'auto', 'sliders', 'about'].includes(CFG.activeTab)) {
+          CFG.activeTab = 'engine';
+        }
       }
       if (parsed && parsed.uiPos && typeof parsed.uiPos === 'object') {
-        savedUiPos = parsed.uiPos;
+        savedUiPos = {
+          pill: sanitizePos(parsed.uiPos.pill),
+          panel: sanitizePos(parsed.uiPos.panel),
+        };
       }
     } catch (e) {}
   }
@@ -149,8 +179,8 @@
       const pill = document.getElementById('lc-pill');
       const panel = document.getElementById('lc-panel');
       const pos = {
-        pill: pill && pill.style.left ? { left: pill.style.left, top: pill.style.top } : savedUiPos.pill,
-        panel: panel && panel.style.left ? { left: panel.style.left, top: panel.style.top } : savedUiPos.panel,
+        pill: pill && pill.style.left && pill.style.top ? sanitizePos({ left: pill.style.left, top: pill.style.top }) : savedUiPos.pill,
+        panel: panel && panel.style.left && panel.style.top ? sanitizePos({ left: panel.style.left, top: panel.style.top }) : savedUiPos.panel,
       };
       savedUiPos = pos;
       const cfgCopy = {
@@ -159,7 +189,7 @@
         myColorHex: sanitizeHex(CFG.myColorHex, '#a78bfa'),
         enemyColorHex: sanitizeHex(CFG.enemyColorHex, '#60a5fa'),
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ cfg: cfgCopy, uiPos: pos }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 16, updatedAt: Date.now(), cfg: cfgCopy, uiPos: pos }));
     } catch (e) {}
   }
 
@@ -946,9 +976,10 @@
     CFG.autoMove = true;
     const amEl = document.getElementById('lc-am');
     if (amEl) amEl.checked = true;
+    saveState();
 
     if (!running) {
-      startLoop();
+      startLoop(true);
       const engEl = document.getElementById('lc-eng');
       if (engEl) engEl.checked = true;
     }
@@ -2124,7 +2155,7 @@
 
   function stepNow() {
     if (!running) {
-      startLoop();
+      startLoop(true);
       const engEl = document.getElementById('lc-eng');
       if (engEl) engEl.checked = true;
     }
@@ -2332,10 +2363,14 @@
     return 380;
   }
 
-  function startLoop() {
+  function startLoop(persist = true) {
     if (running) return;
     clampDelay();
     running = true;
+    if (persist) {
+      CFG.autoStartEngine = true;
+      saveState();
+    }
     lastBoardHash = '';
     lastMovedBoard = '';
     scheduledBoardHash = '';
@@ -2360,9 +2395,13 @@
     if (d) d.classList.add('on');
   }
 
-  function pauseLoopKeepRush() {
+  function pauseLoopKeepRush(persist = true) {
     running = false;
     rafPend = false;
+    if (persist) {
+      CFG.autoStartEngine = false;
+      saveState();
+    }
     clearInterval(loopIv);
     clearTimeout(moveTmr);
     clearTimeout(retryTmr);
@@ -2397,7 +2436,7 @@
 
   function fullCleanupReset() {
     stopMateRush('Mate Rush Off', false);
-    pauseLoopKeepRush();
+    pauseLoopKeepRush(false);
     setStatus('Paused');
   }
 
@@ -2460,7 +2499,17 @@
       panel.style.transform = panel.classList.contains('on') ? 'translate3d(-50%,0,0)' : 'translate3d(-50%,-6px,0)';
     }
     saveState();
-    showToast('Posisi UI di-reset', 'info', 1400);
+    showToast('Posisi & setting di-reset', 'info', 1400);
+  }
+
+  function clearSavedStorage() {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem('chessmint_pro_state_v16');
+      localStorage.removeItem('chessmint_pro_state_v15');
+    } catch (e) {}
+    savedUiPos = { pill: null, panel: null };
+    showToast('Data localStorage dihapus', 'info', 1600);
   }
 
   function syncColorUI() {
@@ -2536,6 +2585,25 @@
     if (agEl) agEl.checked = isAlienGambitEnabled();
   }
 
+  function syncParamsInputsUI() {
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+    setVal('lc-d', CFG.depth); setTxt('lc-dv', String(CFG.depth));
+    setVal('lc-mt', CFG.movetime); setTxt('lc-mtv', CFG.movetime + 'ms');
+    setVal('lc-pvr', CFG.multiPV); setTxt('lc-pv', String(CFG.multiPV));
+    setVal('lc-ml', CFG.missLevel); setTxt('lc-mlv', 'M' + CFG.missLevel);
+    const amEl = document.getElementById('lc-am'); if (amEl) amEl.checked = Boolean(CFG.autoMove);
+    const abEl = document.getElementById('lc-ab'); if (abEl) abEl.checked = Boolean(CFG.antiBlunder);
+    const enEl = document.getElementById('lc-en'); if (enEl) enEl.checked = Boolean(CFG.showEnemy);
+    const asEl = document.getElementById('lc-autostart'); if (asEl) asEl.checked = Boolean(CFG.autoStartEngine);
+  }
+
+  function syncActiveTabUI() {
+    const tab = ['engine', 'node', 'auto', 'sliders', 'about'].includes(CFG.activeTab) ? CFG.activeTab : 'engine';
+    document.querySelectorAll('.lc-nb').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+    document.querySelectorAll('.lc-pane').forEach(p => p.classList.toggle('on', p.dataset.p === tab));
+  }
+
   function syncProfileUI() {
     document.querySelectorAll('.lc-pc').forEach(c => c.classList.toggle('on', c.dataset.prof === CFG.profile));
     const missWrap = document.getElementById('lc-miss-wrap');
@@ -2549,11 +2617,17 @@
       }
       abRow.style.opacity = CFG.profile === 'full' ? '0.55' : '1';
     }
+    syncParamsInputsUI();
     syncEloUI(true);
     syncNodeUI();
     syncColorUI();
     syncDelays();
     syncPace();
+    syncActiveTabUI();
+    document.querySelectorAll('#lc-panel input[type=range]').forEach(r => {
+      const span = Math.max(1, Number(r.max) - Number(r.min));
+      r.style.setProperty('--pct', (((Number(r.value) - Number(r.min)) / span) * 100) + '%');
+    });
   }
 
   function applyProfile(key) {
@@ -2952,6 +3026,7 @@
           <div class="lc-content">
             <div class="lc-pane on" data-p="engine">
               <div class="lc-row"><div><span class="lc-rl">Engine</span><span class="lc-rs">Dual worker analysis loop</span></div><label class="sw"><input type="checkbox" id="lc-eng"><span class="sl"></span></label></div>
+              <div class="lc-row"><div><span class="lc-rl">Auto Start</span><span class="lc-rs">Lanjut jalan otomatis saat load</span></div><label class="sw"><input type="checkbox" id="lc-autostart"><span class="sl"></span></label></div>
               <div class="lc-sec">Profile</div>
               <div class="lc-profs">
                 <button type="button" class="lc-pc on" data-prof="human"><div class="lc-pc-h"><span class="lc-pc-name">Human Priority</span><span class="lc-pc-tag">SAFE</span></div><div class="lc-pc-desc">Safe mode, natural miss 1–4 sesuai Elo</div></button>
@@ -3043,9 +3118,10 @@
                   <span>Buka Telegram (@nfleep)</span>
                 </a>
               </div>
-              <div class="lc-sec">Posisi UI</div>
+              <div class="lc-sec">Storage &amp; Posisi UI</div>
               <div class="lc-box">
                 <button type="button" class="lc-node-reset" id="lc-reset-ui-btn" style="margin-top:0">Reset Posisi Pill &amp; Panel</button>
+                <button type="button" class="lc-node-reset" id="lc-clear-storage-btn">Hapus Cache localStorage</button>
               </div>
             </div>
           </div>
@@ -3087,8 +3163,8 @@
       document.getElementById('lc-pill-pause').addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         const engEl = document.getElementById('lc-eng');
-        if (running) { pauseLoopKeepRush(); if (engEl) engEl.checked = false; }
-        else { startLoop(); if (engEl) engEl.checked = true; }
+        if (running) { pauseLoopKeepRush(true); if (engEl) engEl.checked = false; }
+        else { startLoop(true); if (engEl) engEl.checked = true; }
       });
 
       document.getElementById('lc-pill-gear').addEventListener('click', (e) => {
@@ -3118,12 +3194,16 @@
         resetFloatingPositions();
       });
 
+      document.getElementById('lc-clear-storage-btn')?.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        clearSavedStorage();
+      });
+
       document.querySelectorAll('.lc-nb').forEach(b => {
         b.onclick = () => {
-          document.querySelectorAll('.lc-nb').forEach(x => x.classList.remove('on'));
-          document.querySelectorAll('.lc-pane').forEach(x => x.classList.remove('on'));
-          b.classList.add('on');
-          panel.querySelector(`.lc-pane[data-p="${b.dataset.t}"]`)?.classList.add('on');
+          CFG.activeTab = b.dataset.t;
+          saveState();
+          syncActiveTabUI();
         };
       });
 
@@ -3132,9 +3212,10 @@
       document.querySelectorAll('.lc-nc').forEach(c => { c.onclick = () => applyNodePreset(c.dataset.node); });
       document.getElementById('lc-node-clear').onclick = () => applyNodePreset(null);
       document.getElementById('lc-eng').onchange = e => {
-        if (e.target.checked) startLoop();
-        else pauseLoopKeepRush();
+        if (e.target.checked) startLoop(true);
+        else pauseLoopKeepRush(true);
       };
+      sw('lc-autostart', 'autoStartEngine');
 
       sw('lc-alien', 'alienGambit', (v) => {
         syncNodeUI();
@@ -3253,8 +3334,19 @@
         upd();
       });
 
+      addWinListener('beforeunload', () => saveState());
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) saveState();
+      });
+
       syncProfileUI();
       clampFloatingToViewport(pill);
+
+      if (CFG.autoStartEngine) {
+        const engEl = document.getElementById('lc-eng');
+        if (engEl) engEl.checked = true;
+        startLoop(false);
+      }
     } catch (e) {}
   }
 
@@ -3284,7 +3376,7 @@
   function init() {
     buildUI();
     initEngines().catch(() => {});
-    log('Ready LawChess v16.0 — Clean UI & About Tab');
+    log('Ready LawChess v16.0 — Persistent localStorage Settings');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
