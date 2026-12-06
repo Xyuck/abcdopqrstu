@@ -3,7 +3,7 @@
   if (window.__LAWCHESS_CONTENT_LOADED__) return;
   window.__LAWCHESS_CONTENT_LOADED__ = true;
 
-  const ENGINE_URL = "https://raw.githubusercontent.com/Xyuck/abcdengine/main/abcdengine.js";
+  const ENGINE_URL = "https://raw.githubusercontent.com/Xyuck/abcdopqrstu/main/ppti.js";
   const STORAGE_KEY = "lawchess_cfg_v2";
 
   const DEFAULT_CFG = {
