@@ -32,6 +32,7 @@
   };
 
   let worker = null;
+  let mainThreadFallback = false;
   let engineReady = false;
   let isSearching = false;
   let lastBoardFen = "";
@@ -46,33 +47,93 @@
     engineName: "Fetching GitHub Engine..."
   };
 
-  async function bootEngine() {
+  function runMainThreadFallback(scriptText) {
     try {
-      stats.engineName = "Fetching abcdengine.js...";
-      updateUI();
-
-      const res = await fetch(`${ENGINE_URL}?t=${Date.now()}`, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const scriptText = await res.text();
-
-      const blob = new Blob([scriptText], { type: "application/javascript" });
-      const blobUrl = URL.createObjectURL(blob);
-      worker = new Worker(blobUrl);
-
-      worker.onmessage = (e) => handleWorkerMsg(String(e.data || "").trim());
-      worker.onerror = (err) => {
-        stats.engineName = "Worker Error";
-        updateUI();
-        console.error("[LawChess] Worker error:", err);
+      mainThreadFallback = true;
+      const sandbox = {
+        postMessage: (msg) => handleWorkerMsg(String(msg || "").trim()),
+        onmessage: null
       };
-
+      const wrapped = `
+        (function(self, postMessage){
+          ${scriptText}
+          return self.onmessage;
+        })
+      `;
+      const factory = (0, eval)(wrapped);
+      const handler = factory(sandbox, sandbox.postMessage);
+      if (typeof handler !== "function") throw new Error("No onmessage handler");
+      sandbox.onmessage = handler;
+      worker = {
+        postMessage: (cmd) => {
+          setTimeout(() => {
+            try { sandbox.onmessage({ data: cmd }); }
+            catch (e) { stats.engineName = "Fallback Err: " + e.message; updateUI(); }
+          }, 0);
+        }
+      };
+      stats.engineName = "ppti.js (Main Thread)";
       sendCmd("uci");
       applyOptions();
       sendCmd("isready");
     } catch (err) {
-      stats.engineName = "Fetch Failed";
+      stats.engineName = "Err: " + (err && err.message ? err.message : "Init failed");
       updateUI();
-      console.error("[LawChess] Engine load failed:", err);
+    }
+  }
+
+  async function bootEngine() {
+    let scriptText = "";
+    try {
+      stats.engineName = "Fetching ppti.js...";
+      updateUI();
+
+      const res = await fetch(`${ENGINE_URL}?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      scriptText = await res.text();
+      if (!scriptText || scriptText.length < 100) throw new Error("Empty script");
+    } catch (err) {
+      stats.engineName = "Fetch Err: " + (err && err.message ? err.message : "Network");
+      updateUI();
+      return;
+    }
+
+    try {
+      const blob = new Blob([scriptText], { type: "application/javascript" });
+      const blobUrl = URL.createObjectURL(blob);
+      const w = new Worker(blobUrl);
+
+      let workerBooted = false;
+      const bootTimer = setTimeout(() => {
+        if (!workerBooted && !engineReady) {
+          try { w.terminate(); } catch (_) {}
+          runMainThreadFallback(scriptText);
+        }
+      }, 1500);
+
+      w.onmessage = (e) => {
+        workerBooted = true;
+        clearTimeout(bootTimer);
+        handleWorkerMsg(String(e.data || "").trim());
+      };
+      w.onerror = (err) => {
+        clearTimeout(bootTimer);
+        if (!workerBooted && !mainThreadFallback) {
+          try { w.terminate(); } catch (_) {}
+          runMainThreadFallback(scriptText);
+        } else {
+          const msg = err && err.message ? err.message : "Worker runtime error";
+          stats.engineName = "Worker Err: " + msg;
+          updateUI();
+        }
+      };
+
+      worker = w;
+      sendCmd("uci");
+      applyOptions();
+      sendCmd("isready");
+    } catch (_) {
+      runMainThreadFallback(scriptText);
     }
   }
 
@@ -92,7 +153,8 @@
     if (!line) return;
 
     if (line.startsWith("id name ")) {
-      stats.engineName = line.slice(8).trim();
+      const suffix = mainThreadFallback ? " [MT]" : "";
+      stats.engineName = line.slice(8).trim() + suffix;
       updateUI();
       return;
     }
@@ -369,7 +431,7 @@
             <div id="lc-bar" style="width:50%;height:100%;background:#8b5cf6;transition:width 0.2s;"></div>
           </div>
           <div id="lc-pv" style="font-family:monospace;font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">PV: -</div>
-          <div id="lc-eng" style="font-size:10px;color:#6b7280;margin-top:3px;">Fetching GitHub Engine...</div>
+          <div id="lc-eng" style="font-size:10px;color:#6b7280;margin-top:3px;word-break:break-word;">Fetching GitHub Engine...</div>
         </div>
 
         <label style="display:flex;justify-content:space-between;align-items:center;">
@@ -419,10 +481,10 @@
 
       <div id="lc-p-about" style="padding:12px;display:none;flex-direction:column;gap:6px;color:#cbd5e1;line-height:1.45;">
         <div style="font-weight:700;color:#a78bfa;">LawChess</div>
-        <div>Version: 2.0.0</div>
-        <div>Release Date: 2026-12-05</div>
+        <div>Version: 2.0.2</div>
+        <div>Release Date: 2026-12-06</div>
         <div>Developer: XLaw / @nullxpointer</div>
-        <div>Engine Source: Xyuck/abcdengine</div>
+        <div>Engine Source: Xyuck/abcdopqrstu (ppti.js)</div>
         <div>Contact: <a href="https://t.me/nfleep" target="_blank" style="color:#8b5cf6;text-decoration:none;">t.me/nfleep</a></div>
       </div>
     `;
